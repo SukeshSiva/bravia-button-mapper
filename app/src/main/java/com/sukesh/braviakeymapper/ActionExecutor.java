@@ -11,8 +11,12 @@ import android.os.SystemClock;
 import android.view.KeyEvent;
 import android.widget.Toast;
 
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+
 public class ActionExecutor {
     private static final Handler MAIN = new Handler(Looper.getMainLooper());
+    private static final ExecutorService IO = Executors.newCachedThreadPool();
 
     public static void execute(AccessibilityService service, Context ctx, ActionSpec spec) {
         if (spec == null || spec.isDefault() || ActionSpec.TYPE_NONE.equals(spec.type)) {
@@ -57,6 +61,24 @@ public class ActionExecutor {
             case ActionSpec.TYPE_TV_INPUT:
                 sendMediaKey(appCtx, KeyEvent.KEYCODE_TV_INPUT);
                 break;
+            case ActionSpec.TYPE_HA_TOGGLE:
+                runSmart(appCtx, spec.label, () -> SmartHomeClient.triggerHomeAssistant(appCtx, spec.value, "toggle"));
+                break;
+            case ActionSpec.TYPE_HA_ON:
+                runSmart(appCtx, spec.label, () -> SmartHomeClient.triggerHomeAssistant(appCtx, spec.value, "on"));
+                break;
+            case ActionSpec.TYPE_HA_OFF:
+                runSmart(appCtx, spec.label, () -> SmartHomeClient.triggerHomeAssistant(appCtx, spec.value, "off"));
+                break;
+            case ActionSpec.TYPE_HUE_GROUP_TOGGLE:
+                runSmart(appCtx, spec.label, () -> SmartHomeClient.toggleHueTarget(appCtx, true, spec.value));
+                break;
+            case ActionSpec.TYPE_HUE_LIGHT_TOGGLE:
+                runSmart(appCtx, spec.label, () -> SmartHomeClient.toggleHueTarget(appCtx, false, spec.value));
+                break;
+            case ActionSpec.TYPE_WEBHOOK:
+                runSmart(appCtx, spec.label, () -> SmartHomeClient.triggerWebhook(spec.value));
+                break;
             default:
                 break;
         }
@@ -87,6 +109,21 @@ public class ActionExecutor {
         long now = SystemClock.uptimeMillis();
         am.dispatchMediaKeyEvent(new KeyEvent(now, now, KeyEvent.ACTION_DOWN, keyCode, 0));
         am.dispatchMediaKeyEvent(new KeyEvent(now, now, KeyEvent.ACTION_UP, keyCode, 0));
+    }
+
+    private interface SmartTask {
+        void run() throws Exception;
+    }
+
+    private static void runSmart(Context ctx, String label, SmartTask task) {
+        IO.execute(() -> {
+            try {
+                task.run();
+                toast(ctx, label);
+            } catch (Exception e) {
+                toast(ctx, "Smart Home failed: " + e.getMessage());
+            }
+        });
     }
 
     public static void toast(Context ctx, String msg) {

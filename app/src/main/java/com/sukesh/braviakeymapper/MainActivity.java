@@ -11,6 +11,8 @@ import android.graphics.drawable.Drawable;
 import android.graphics.drawable.GradientDrawable;
 import android.graphics.drawable.StateListDrawable;
 import android.os.Bundle;
+import android.os.Handler;
+import android.os.Looper;
 import android.provider.Settings;
 import android.text.TextUtils;
 import android.view.Gravity;
@@ -29,6 +31,8 @@ import java.util.Collections;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
 
 public class MainActivity extends Activity {
     private static final int BG_PAGE = Color.parseColor("#0A0C12");
@@ -37,10 +41,15 @@ public class MainActivity extends Activity {
     private static final int ACCENT = Color.parseColor("#5AC8FA");
     private static final int GREEN = Color.parseColor("#34C759");
     private static final int AMBER = Color.parseColor("#FF9F0A");
+    private static final int PURPLE = Color.parseColor("#BF5AF2");
     private static final int TEXT_MAIN = Color.parseColor("#F5F7FA");
     private static final int TEXT_MUTED = Color.parseColor("#9BA3B4");
 
+    private final ExecutorService bgExecutor = Executors.newCachedThreadPool();
+    private final Handler mainHandler = new Handler(Looper.getMainLooper());
+
     private TextView svcBadge;
+    private TextView smartBadge;
     private TextView adbBadge;
     private TextView timingBtn;
     private TextView liveKeyText;
@@ -81,7 +90,7 @@ public class MainActivity extends Activity {
         LinearLayout root = new LinearLayout(this);
         root.setOrientation(LinearLayout.VERTICAL);
         root.setBackgroundColor(BG_PAGE);
-        root.setPadding(dp(36), dp(26), dp(36), dp(24));
+        root.setPadding(dp(32), dp(22), dp(32), dp(20));
 
         // Header Row
         LinearLayout header = new LinearLayout(this);
@@ -90,20 +99,19 @@ public class MainActivity extends Activity {
 
         LinearLayout titleCol = new LinearLayout(this);
         titleCol.setOrientation(LinearLayout.VERTICAL);
-        LinearLayout.LayoutParams titleLp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
-        titleCol.setLayoutParams(titleLp);
+        titleCol.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
 
         TextView title = new TextView(this);
         title.setText("Bravia Button Mapper");
         title.setTextColor(TEXT_MAIN);
-        title.setTextSize(24);
+        title.setTextSize(22);
         title.setTypeface(Typeface.DEFAULT_BOLD);
         titleCol.addView(title);
 
         TextView subtitle = new TextView(this);
-        subtitle.setText("Single Press · Double Press · Press & Hold  |  ScanCode-aware for Sony Bravia");
+        subtitle.setText("1x · 2x · Hold  |  ScanCode-aware  |  Auto-starts on reboot");
         subtitle.setTextColor(TEXT_MUTED);
-        subtitle.setTextSize(12);
+        subtitle.setTextSize(11);
         titleCol.addView(subtitle);
         header.addView(titleCol);
 
@@ -112,62 +120,51 @@ public class MainActivity extends Activity {
             Toast.makeText(this, "Enable Bravia Button Mapper in Accessibility", Toast.LENGTH_LONG).show();
         });
         header.addView(svcBadge);
+        header.addView(makeHSpacer(8));
 
-        View spacer1 = new View(this);
-        spacer1.setLayoutParams(new LinearLayout.LayoutParams(dp(10), 1));
-        header.addView(spacer1);
+        smartBadge = makePillButton("Smart Home", v -> showSmartHomeDialog());
+        header.addView(smartBadge);
+        header.addView(makeHSpacer(8));
 
-        adbBadge = makePillButton("ADB Mode: ...", v -> toggleAdbFallback());
+        adbBadge = makePillButton("ADB Raw", v -> toggleAdbFallback());
         header.addView(adbBadge);
-
-        View spacer2 = new View(this);
-        spacer2.setLayoutParams(new LinearLayout.LayoutParams(dp(10), 1));
-        header.addView(spacer2);
+        header.addView(makeHSpacer(8));
 
         timingBtn = makePillButton("Timing", v -> showTimingDialog());
         header.addView(timingBtn);
 
         root.addView(header);
 
-        // Live Inspector + Quick Actions Row
+        // Quick Actions & Live Monitor Bar
         LinearLayout bar = new LinearLayout(this);
         bar.setOrientation(LinearLayout.HORIZONTAL);
         bar.setGravity(Gravity.CENTER_VERTICAL);
         LinearLayout.LayoutParams barLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        barLp.topMargin = dp(14);
+        barLp.topMargin = dp(12);
         barLp.bottomMargin = dp(14);
         bar.setLayoutParams(barLp);
 
-        TextView addBtn = makeActionPill("+ Capture Any Button", ACCENT, v -> openCaptureDialog());
-        bar.addView(addBtn);
-
-        View s1 = new View(this);
-        s1.setLayoutParams(new LinearLayout.LayoutParams(dp(10), 1));
-        bar.addView(s1);
-
-        TextView presetsBtn = makeActionPill("+ Sony 7-Button Pack", Color.parseColor("#2A3245"), v -> {
+        bar.addView(makeActionPill("+ Capture Button", ACCENT, v -> openCaptureDialog()));
+        bar.addView(makeHSpacer(8));
+        bar.addView(makeActionPill("+ Sony 7-Pack", Color.parseColor("#2A3245"), v -> {
             MappingStore.addSonyPresets(this);
             refreshList();
             Toast.makeText(this, "Sony Bravia buttons synced", Toast.LENGTH_SHORT).show();
-        });
-        bar.addView(presetsBtn);
-
-        View s2 = new View(this);
-        s2.setLayoutParams(new LinearLayout.LayoutParams(dp(16), 1));
-        bar.addView(s2);
+        }));
+        bar.addView(makeHSpacer(14));
 
         liveKeyText = new TextView(this);
         liveKeyText.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-        liveKeyText.setText("Live Key Monitor: Press any remote button to inspect its scanCode / keyCode");
+        liveKeyText.setText("Live Key Monitor: Press any remote button to inspect scanCode / keyCode");
         liveKeyText.setTextColor(TEXT_MUTED);
         liveKeyText.setTextSize(12);
-        liveKeyText.setPadding(dp(14), dp(9), dp(14), dp(9));
+        liveKeyText.setPadding(dp(12), dp(8), dp(12), dp(8));
         liveKeyText.setBackground(makeRoundedBg(Color.parseColor("#111520"), Color.parseColor("#232B3E"), 10, 1));
         bar.addView(liveKeyText);
 
         root.addView(bar);
 
-        // Scrollable list of button cards
+        // Scrollable 2-Column Button Grid
         ScrollView scroll = new ScrollView(this);
         scroll.setLayoutParams(new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
         scroll.setVerticalScrollBarEnabled(false);
@@ -186,6 +183,10 @@ public class MainActivity extends Activity {
         svcBadge.setText(svcOn ? "Service: ACTIVE" : "Enable Service!");
         svcBadge.setTextColor(svcOn ? GREEN : AMBER);
 
+        int smartCount = SmartHomeStore.getHaTargets(this).size() + SmartHomeStore.getHueTargets(this).size();
+        smartBadge.setText(smartCount > 0 ? ("Smart Home (" + smartCount + ")") : "Smart Home");
+        smartBadge.setTextColor(smartCount > 0 ? PURPLE : TEXT_MAIN);
+
         boolean adbOn = MappingStore.isAdbFallbackEnabled(this);
         KeyMapperAccessibilityService svc = KeyMapperAccessibilityService.getInstance();
         String adbState = !adbOn ? "ADB Raw: OFF" : (svc != null ? "ADB: " + svc.getAdbStatus() : "ADB Raw: ON");
@@ -201,7 +202,7 @@ public class MainActivity extends Activity {
         List<ButtonMapping> list = MappingStore.load(this);
         if (list.isEmpty()) {
             TextView empty = new TextView(this);
-            empty.setText("No buttons mapped yet. Select '+ Capture Any Button' or '+ Sony 7-Button Pack' above.");
+            empty.setText("No buttons mapped yet. Select '+ Capture Button' or '+ Sony 7-Pack' above.");
             empty.setTextColor(TEXT_MUTED);
             empty.setTextSize(14);
             empty.setPadding(dp(16), dp(24), dp(16), dp(24));
@@ -209,75 +210,103 @@ public class MainActivity extends Activity {
             return;
         }
 
-        for (ButtonMapping m : list) {
-            listContainer.addView(makeMappingCard(m));
+        // 2-column compact card grid so all buttons fit cleanly without scrolling a long list
+        int cols = 2;
+        for (int i = 0; i < list.size(); i += cols) {
+            LinearLayout row = new LinearLayout(this);
+            row.setOrientation(LinearLayout.HORIZONTAL);
+            LinearLayout.LayoutParams rlp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            rlp.bottomMargin = dp(10);
+            row.setLayoutParams(rlp);
+
+            for (int c = 0; c < cols; c++) {
+                int idx = i + c;
+                if (idx < list.size()) {
+                    View card = makeMappingCard(list.get(idx));
+                    LinearLayout.LayoutParams clp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+                    if (c == 0) clp.rightMargin = dp(10);
+                    card.setLayoutParams(clp);
+                    row.addView(card);
+                } else {
+                    View placeholder = new View(this);
+                    placeholder.setLayoutParams(new LinearLayout.LayoutParams(0, 1, 1f));
+                    row.addView(placeholder);
+                }
+            }
+            listContainer.addView(row);
         }
     }
 
     private View makeMappingCard(ButtonMapping m) {
         LinearLayout card = new LinearLayout(this);
-        card.setOrientation(LinearLayout.HORIZONTAL);
-        card.setGravity(Gravity.CENTER_VERTICAL);
+        card.setOrientation(LinearLayout.VERTICAL);
         card.setFocusable(true);
         card.setClickable(true);
         card.setBackground(makeCardSelector());
-        card.setPadding(dp(18), dp(14), dp(18), dp(14));
-        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        lp.bottomMargin = dp(10);
-        card.setLayoutParams(lp);
-        card.setOnFocusChangeListener((v, hasFocus) -> {
-            v.animate().scaleX(hasFocus ? 1.012f : 1f).scaleY(hasFocus ? 1.012f : 1f).setDuration(120).start();
-        });
+        card.setPadding(dp(14), dp(12), dp(14), dp(12));
+        card.setOnFocusChangeListener((v, hasFocus) ->
+                v.animate().scaleX(hasFocus ? 1.015f : 1f).scaleY(hasFocus ? 1.015f : 1f).setDuration(110).start());
         card.setOnClickListener(v -> showEditButtonDialog(m));
 
-        LinearLayout left = new LinearLayout(this);
-        left.setOrientation(LinearLayout.VERTICAL);
-        left.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1.15f));
+        // Top line: label + status badge
+        LinearLayout top = new LinearLayout(this);
+        top.setOrientation(LinearLayout.HORIZONTAL);
+        top.setGravity(Gravity.CENTER_VERTICAL);
+
+        LinearLayout nameCol = new LinearLayout(this);
+        nameCol.setOrientation(LinearLayout.VERTICAL);
+        nameCol.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
 
         TextView name = new TextView(this);
         name.setText(m.label);
         name.setTextColor(TEXT_MAIN);
-        name.setTextSize(16);
+        name.setTextSize(15);
         name.setTypeface(Typeface.DEFAULT_BOLD);
-        left.addView(name);
+        name.setSingleLine(true);
+        name.setEllipsize(TextUtils.TruncateAt.END);
+        nameCol.addView(name);
 
-        String codeInfo = (m.scanCode > 0 ? "ScanCode " + m.scanCode : "KeyCode " + m.keyCode)
-                + (m.hidHex.isEmpty() ? "" : " · HID " + m.hidHex);
+        String codeInfo = (m.scanCode > 0 ? "Scan " + m.scanCode : "Key " + m.keyCode)
+                + (m.hidHex.isEmpty() ? "" : " · " + m.hidHex);
         TextView meta = new TextView(this);
         meta.setText(codeInfo);
         meta.setTextColor(TEXT_MUTED);
-        meta.setTextSize(11);
-        left.addView(meta);
-        card.addView(left);
-
-        // Gesture summary columns
-        LinearLayout gestures = new LinearLayout(this);
-        gestures.setOrientation(LinearLayout.HORIZONTAL);
-        gestures.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 2.0f));
-        gestures.addView(makeGestureChip("SINGLE", m.singleAction));
-        gestures.addView(makeGestureChip("DOUBLE", m.doubleAction));
-        gestures.addView(makeGestureChip("HOLD", m.holdAction));
-        card.addView(gestures);
+        meta.setTextSize(10);
+        nameCol.addView(meta);
+        top.addView(nameCol);
 
         TextView state = new TextView(this);
-        state.setText(m.enabled && m.hasAnyCustomAction() ? "ACTIVE" : "OFF");
-        state.setTextSize(11);
+        boolean active = m.enabled && m.hasAnyCustomAction();
+        state.setText(active ? "ACTIVE" : "OFF");
+        state.setTextSize(10);
         state.setTypeface(Typeface.DEFAULT_BOLD);
-        state.setTextColor(m.enabled && m.hasAnyCustomAction() ? GREEN : TEXT_MUTED);
-        state.setPadding(dp(12), dp(5), dp(12), dp(5));
-        state.setBackground(makeRoundedBg(Color.parseColor("#0D1119"), m.enabled && m.hasAnyCustomAction() ? GREEN : Color.parseColor("#2A3347"), 8, 1));
-        card.addView(state);
+        state.setTextColor(active ? GREEN : TEXT_MUTED);
+        state.setPadding(dp(9), dp(3), dp(9), dp(3));
+        state.setBackground(makeRoundedBg(Color.parseColor("#0D1119"), active ? GREEN : Color.parseColor("#2A3347"), 8, 1));
+        top.addView(state);
+        card.addView(top);
+
+        // Gesture 3-chip row
+        LinearLayout gestures = new LinearLayout(this);
+        gestures.setOrientation(LinearLayout.HORIZONTAL);
+        LinearLayout.LayoutParams glp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        glp.topMargin = dp(8);
+        gestures.setLayoutParams(glp);
+        gestures.addView(makeGestureChip("1x", m.singleAction, true));
+        gestures.addView(makeGestureChip("2x", m.doubleAction, true));
+        gestures.addView(makeGestureChip("HOLD", m.holdAction, false));
+        card.addView(gestures);
 
         return card;
     }
 
-    private View makeGestureChip(String tag, ActionSpec spec) {
+    private View makeGestureChip(String tag, ActionSpec spec, boolean rightGap) {
         LinearLayout box = new LinearLayout(this);
         box.setOrientation(LinearLayout.VERTICAL);
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
-        lp.rightMargin = dp(8);
+        if (rightGap) lp.rightMargin = dp(6);
         box.setLayoutParams(lp);
-        box.setPadding(dp(10), dp(6), dp(10), dp(6));
+        box.setPadding(dp(8), dp(5), dp(8), dp(5));
         boolean custom = spec != null && !spec.isDefault();
         box.setBackground(makeRoundedBg(
                 custom ? Color.parseColor("#1B283D") : Color.parseColor("#10141D"),
@@ -292,8 +321,8 @@ public class MainActivity extends Activity {
         box.addView(t);
 
         TextView v = new TextView(this);
-        v.setText(spec != null ? spec.label : "Default");
-        v.setTextSize(12);
+        v.setText(custom ? spec.label : "Default");
+        v.setTextSize(11);
         v.setTextColor(custom ? TEXT_MAIN : TEXT_MUTED);
         v.setSingleLine(true);
         v.setEllipsize(TextUtils.TruncateAt.END);
@@ -307,7 +336,7 @@ public class MainActivity extends Activity {
         LinearLayout panel = new LinearLayout(this);
         panel.setOrientation(LinearLayout.VERTICAL);
         panel.setBackgroundColor(BG_CARD);
-        panel.setPadding(dp(20), dp(14), dp(20), dp(14));
+        panel.setPadding(dp(18), dp(14), dp(18), dp(14));
         sv.addView(panel);
 
         AlertDialog dialog = new AlertDialog.Builder(this, android.R.style.Theme_DeviceDefault_Dialog_Alert)
@@ -319,72 +348,69 @@ public class MainActivity extends Activity {
         Runnable[] rebuild = new Runnable[1];
         rebuild[0] = () -> {
             panel.removeAllViews();
-            panel.addView(makeDialogRow(
-                    "Status",
-                    draft.enabled ? "Enabled (overrides remote key)" : "Disabled (default behavior)",
-                    v -> {
-                        draft.enabled = !draft.enabled;
-                        MappingStore.upsert(this, draft);
-                        refreshList();
-                        rebuild[0].run();
-                    }
-            ));
-            panel.addView(makeDialogRow(
-                    "Single Press",
-                    draft.singleAction.label,
-                    v -> showActionPicker("Single Press -> " + draft.label, picked -> {
+            panel.addView(makeDialogRow("Status", draft.enabled ? "Enabled (overrides key)" : "Disabled (default behavior)", v -> {
+                draft.enabled = !draft.enabled;
+                MappingStore.upsert(this, draft);
+                refreshList();
+                rebuild[0].run();
+            }));
+
+            // 3-column gesture cards inside dialog!
+            LinearLayout gRow = new LinearLayout(this);
+            gRow.setOrientation(LinearLayout.HORIZONTAL);
+            LinearLayout.LayoutParams glp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            glp.bottomMargin = dp(8);
+            gRow.setLayoutParams(glp);
+
+            gRow.addView(makeDialogGridAction("Single Press", draft.singleAction.label, true, v ->
+                    showActionPicker("Single Press -> " + draft.label, picked -> {
                         draft.singleAction = picked;
                         if (!picked.isDefault()) draft.enabled = true;
                         MappingStore.upsert(this, draft);
                         refreshList();
                         rebuild[0].run();
-                    })
-            ));
-            panel.addView(makeDialogRow(
-                    "Double Press",
-                    draft.doubleAction.label,
-                    v -> showActionPicker("Double Press -> " + draft.label, picked -> {
+                    })));
+            gRow.addView(makeDialogGridAction("Double Press", draft.doubleAction.label, true, v ->
+                    showActionPicker("Double Press -> " + draft.label, picked -> {
                         draft.doubleAction = picked;
                         if (!picked.isDefault()) draft.enabled = true;
                         MappingStore.upsert(this, draft);
                         refreshList();
                         rebuild[0].run();
-                    })
-            ));
-            panel.addView(makeDialogRow(
-                    "Press & Hold",
-                    draft.holdAction.label,
-                    v -> showActionPicker("Press & Hold -> " + draft.label, picked -> {
+                    })));
+            gRow.addView(makeDialogGridAction("Press & Hold", draft.holdAction.label, false, v ->
+                    showActionPicker("Press & Hold -> " + draft.label, picked -> {
                         draft.holdAction = picked;
                         if (!picked.isDefault()) draft.enabled = true;
                         MappingStore.upsert(this, draft);
                         refreshList();
                         rebuild[0].run();
-                    })
-            ));
-            panel.addView(makeDialogRow(
-                    "Rename Button",
-                    "Current: " + draft.label,
-                    v -> showRenameDialog(draft, () -> {
-                        dialog.setTitle(draft.label);
-                        MappingStore.upsert(this, draft);
-                        refreshList();
-                        rebuild[0].run();
-                    })
-            ));
-            panel.addView(makeDialogRow(
-                    "Delete Button",
-                    "Remove this button from list",
-                    v -> {
-                        MappingStore.delete(this, draft.id);
-                        refreshList();
-                        dialog.dismiss();
-                    }
-            ));
+                    })));
+            panel.addView(gRow);
+
+            LinearLayout bottomRow = new LinearLayout(this);
+            bottomRow.setOrientation(LinearLayout.HORIZONTAL);
+            View renameBtn = makeDialogGridAction("Rename Button", draft.label, true, v -> showRenameDialog(draft, () -> {
+                dialog.setTitle(draft.label);
+                MappingStore.upsert(this, draft);
+                refreshList();
+                rebuild[0].run();
+            }));
+            View deleteBtn = makeDialogGridAction("Delete Mapping", "Remove button", false, v -> {
+                MappingStore.delete(this, draft.id);
+                refreshList();
+                dialog.dismiss();
+            });
+            bottomRow.addView(renameBtn);
+            bottomRow.addView(deleteBtn);
+            panel.addView(bottomRow);
         };
 
         rebuild[0].run();
         dialog.show();
+        if (dialog.getWindow() != null) {
+            dialog.getWindow().setLayout((int) (getResources().getDisplayMetrics().widthPixels * 0.72f), ViewGroup.LayoutParams.WRAP_CONTENT);
+        }
     }
 
     private interface ActionCallback {
@@ -392,60 +418,323 @@ public class MainActivity extends Activity {
     }
 
     private void showActionPicker(String title, ActionCallback cb) {
+        LinearLayout outer = new LinearLayout(this);
+        outer.setOrientation(LinearLayout.VERTICAL);
+        outer.setBackgroundColor(BG_CARD);
+        outer.setPadding(dp(16), dp(12), dp(16), dp(12));
+
+        // Category Tabs across the top: Apps Grid | System | Smart Home
+        LinearLayout tabs = new LinearLayout(this);
+        tabs.setOrientation(LinearLayout.HORIZONTAL);
+        LinearLayout.LayoutParams tlp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        tlp.bottomMargin = dp(10);
+        tabs.setLayoutParams(tlp);
+
         ScrollView sv = new ScrollView(this);
-        LinearLayout list = new LinearLayout(this);
-        list.setOrientation(LinearLayout.VERTICAL);
-        list.setBackgroundColor(BG_CARD);
-        list.setPadding(dp(16), dp(12), dp(16), dp(12));
-        sv.addView(list);
+        sv.setLayoutParams(new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(330)));
+        LinearLayout gridHost = new LinearLayout(this);
+        gridHost.setOrientation(LinearLayout.VERTICAL);
+        sv.addView(gridHost);
+
+        outer.addView(tabs);
+        outer.addView(sv);
 
         AlertDialog picker = new AlertDialog.Builder(this, android.R.style.Theme_DeviceDefault_Dialog_Alert)
                 .setTitle(title)
-                .setView(sv)
+                .setView(outer)
                 .setNegativeButton("Cancel", null)
                 .create();
 
-        String[][] sysActions = new String[][]{
-                {ActionSpec.TYPE_DEFAULT, "Default (Do not override)"},
-                {ActionSpec.TYPE_NONE, "Disable / Block button"},
-                {ActionSpec.TYPE_HOME, "Home"},
-                {ActionSpec.TYPE_BACK, "Back"},
-                {ActionSpec.TYPE_RECENTS, "Recent Apps"},
-                {ActionSpec.TYPE_TV_INPUT, "Switch TV Inputs"},
-                {ActionSpec.TYPE_PLAY_PAUSE, "Play / Pause"},
-                {ActionSpec.TYPE_MUTE, "Volume Mute"},
-                {ActionSpec.TYPE_QUICK_SETTINGS, "Quick Settings"},
-                {ActionSpec.TYPE_NOTIFICATIONS, "Notifications"},
-                {ActionSpec.TYPE_POWER_DIALOG, "Power Menu"},
+        final int[] tabIdx = {0}; // 0=Apps Grid, 1=System Grid, 2=Smart Home Grid
+        TextView[] tabViews = new TextView[3];
+
+        Runnable[] renderTab = new Runnable[1];
+        renderTab[0] = () -> {
+            for (int i = 0; i < 3; i++) {
+                boolean sel = (i == tabIdx[0]);
+                tabViews[i].setTextColor(sel ? Color.parseColor("#0A0C12") : TEXT_MAIN);
+                tabViews[i].setBackground(makeTabBg(sel));
+            }
+            gridHost.removeAllViews();
+
+            if (tabIdx[0] == 0) {
+                // 4-column visual App Grid (huge icons, quick to find any app!)
+                List<AppItem> apps = loadInstalledApps();
+                int cols = 4;
+                for (int i = 0; i < apps.size(); i += cols) {
+                    LinearLayout row = new LinearLayout(this);
+                    row.setOrientation(LinearLayout.HORIZONTAL);
+                    LinearLayout.LayoutParams rlp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+                    rlp.bottomMargin = dp(8);
+                    row.setLayoutParams(rlp);
+                    for (int c = 0; c < cols; c++) {
+                        int idx = i + c;
+                        if (idx < apps.size()) {
+                            AppItem app = apps.get(idx);
+                            View tile = makeAppGridTile(app.label, app.icon, v -> {
+                                cb.onPicked(new ActionSpec(ActionSpec.TYPE_APP, app.pkg, app.label));
+                                picker.dismiss();
+                            });
+                            LinearLayout.LayoutParams clp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+                            if (c < cols - 1) clp.rightMargin = dp(8);
+                            tile.setLayoutParams(clp);
+                            row.addView(tile);
+                        } else {
+                            View sp = new View(this);
+                            sp.setLayoutParams(new LinearLayout.LayoutParams(0, 1, 1f));
+                            row.addView(sp);
+                        }
+                    }
+                    gridHost.addView(row);
+                }
+            } else if (tabIdx[0] == 1) {
+                // 3-column System & Media Grid
+                String[][] sysActions = new String[][]{
+                        {ActionSpec.TYPE_DEFAULT, "Default (No override)"},
+                        {ActionSpec.TYPE_NONE, "Disable / Block Button"},
+                        {ActionSpec.TYPE_HOME, "Home"},
+                        {ActionSpec.TYPE_BACK, "Back"},
+                        {ActionSpec.TYPE_RECENTS, "Recent Apps"},
+                        {ActionSpec.TYPE_TV_INPUT, "Switch TV Inputs"},
+                        {ActionSpec.TYPE_PLAY_PAUSE, "Play / Pause"},
+                        {ActionSpec.TYPE_MEDIA_NEXT, "Next Track"},
+                        {ActionSpec.TYPE_MEDIA_PREV, "Previous Track"},
+                        {ActionSpec.TYPE_MUTE, "Volume Mute"},
+                        {ActionSpec.TYPE_QUICK_SETTINGS, "Quick Settings"},
+                        {ActionSpec.TYPE_NOTIFICATIONS, "Notifications"},
+                        {ActionSpec.TYPE_POWER_DIALOG, "Power Menu"},
+                };
+                int cols = 3;
+                for (int i = 0; i < sysActions.length; i += cols) {
+                    LinearLayout row = new LinearLayout(this);
+                    row.setOrientation(LinearLayout.HORIZONTAL);
+                    LinearLayout.LayoutParams rlp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+                    rlp.bottomMargin = dp(8);
+                    row.setLayoutParams(rlp);
+                    for (int c = 0; c < cols; c++) {
+                        int idx = i + c;
+                        if (idx < sysActions.length) {
+                            String[] pair = sysActions[idx];
+                            View tile = makeTextGridTile(pair[1], "System", ACCENT, v -> {
+                                cb.onPicked(new ActionSpec(pair[0], "", pair[1]));
+                                picker.dismiss();
+                            });
+                            LinearLayout.LayoutParams clp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+                            if (c < cols - 1) clp.rightMargin = dp(8);
+                            tile.setLayoutParams(clp);
+                            row.addView(tile);
+                        } else {
+                            View sp = new View(this);
+                            sp.setLayoutParams(new LinearLayout.LayoutParams(0, 1, 1f));
+                            row.addView(sp);
+                        }
+                    }
+                    gridHost.addView(row);
+                }
+            } else {
+                // Smart Home Grid (Home Assistant + Philips Hue + Webhook + Configure)
+                List<View> tiles = new ArrayList<>();
+                tiles.add(makeTextGridTile("Configure HA / Hue", "Setup Smart Home", AMBER, v -> {
+                    picker.dismiss();
+                    showSmartHomeDialog();
+                }));
+                tiles.add(makeTextGridTile("Custom Webhook URL", "HTTP GET Trigger", ACCENT, v -> showWebhookPrompt(url -> {
+                    cb.onPicked(new ActionSpec(ActionSpec.TYPE_WEBHOOK, url, "Webhook"));
+                    picker.dismiss();
+                })));
+
+                for (SmartHomeStore.SmartTarget t : SmartHomeStore.getHaTargets(this)) {
+                    String prefix = "scene".equals(t.domain) || "script".equals(t.domain) ? "Run " : "Toggle ";
+                    tiles.add(makeTextGridTile(t.name, "HA · " + t.domain, PURPLE, v -> {
+                        cb.onPicked(new ActionSpec(ActionSpec.TYPE_HA_TOGGLE, t.id, prefix + t.name));
+                        picker.dismiss();
+                    }));
+                }
+                for (SmartHomeStore.SmartTarget t : SmartHomeStore.getHueTargets(this)) {
+                    String type = "HUE_GROUP".equals(t.provider) ? ActionSpec.TYPE_HUE_GROUP_TOGGLE : ActionSpec.TYPE_HUE_LIGHT_TOGGLE;
+                    tiles.add(makeTextGridTile(t.name, "Philips Hue", GREEN, v -> {
+                        cb.onPicked(new ActionSpec(type, t.id, "Hue: " + t.name));
+                        picker.dismiss();
+                    }));
+                }
+
+                int cols = 3;
+                for (int i = 0; i < tiles.size(); i += cols) {
+                    LinearLayout row = new LinearLayout(this);
+                    row.setOrientation(LinearLayout.HORIZONTAL);
+                    LinearLayout.LayoutParams rlp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+                    rlp.bottomMargin = dp(8);
+                    row.setLayoutParams(rlp);
+                    for (int c = 0; c < cols; c++) {
+                        int idx = i + c;
+                        if (idx < tiles.size()) {
+                            View tile = tiles.get(idx);
+                            LinearLayout.LayoutParams clp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+                            if (c < cols - 1) clp.rightMargin = dp(8);
+                            tile.setLayoutParams(clp);
+                            row.addView(tile);
+                        } else {
+                            View sp = new View(this);
+                            sp.setLayoutParams(new LinearLayout.LayoutParams(0, 1, 1f));
+                            row.addView(sp);
+                        }
+                    }
+                    gridHost.addView(row);
+                }
+            }
         };
 
-        TextView sysHdr = makeSectionLabel("SYSTEM & CONTROLS");
-        list.addView(sysHdr);
-        for (String[] pair : sysActions) {
-            list.addView(makePickerItem(pair[1], null, v -> {
-                cb.onPicked(new ActionSpec(pair[0], "", pair[1]));
-                picker.dismiss();
-            }));
+        String[] names = {"Apps Grid", "System & Media", "Smart Home"};
+        for (int i = 0; i < 3; i++) {
+            final int idx = i;
+            TextView tv = makePillButton(names[i], v -> {
+                tabIdx[0] = idx;
+                renderTab[0].run();
+            });
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+            if (i < 2) lp.rightMargin = dp(8);
+            tv.setLayoutParams(lp);
+            tv.setGravity(Gravity.CENTER);
+            tabViews[i] = tv;
+            tabs.addView(tv);
         }
 
-        TextView appHdr = makeSectionLabel("LAUNCH INSTALLED APPS");
-        list.addView(appHdr);
-        for (AppItem app : loadInstalledApps()) {
-            list.addView(makePickerItem(app.label, app.icon, v -> {
-                cb.onPicked(new ActionSpec(ActionSpec.TYPE_APP, app.pkg, app.label));
-                picker.dismiss();
-            }));
-        }
-
+        renderTab[0].run();
         picker.show();
-        if (list.getChildCount() > 1) {
-            list.getChildAt(1).post(() -> list.getChildAt(1).requestFocus());
+        if (picker.getWindow() != null) {
+            picker.getWindow().setLayout((int) (getResources().getDisplayMetrics().widthPixels * 0.80f), ViewGroup.LayoutParams.WRAP_CONTENT);
         }
+        tabViews[0].post(() -> tabViews[0].requestFocus());
+    }
+
+    private void showSmartHomeDialog() {
+        ScrollView sv = new ScrollView(this);
+        LinearLayout panel = new LinearLayout(this);
+        panel.setOrientation(LinearLayout.VERTICAL);
+        panel.setBackgroundColor(BG_CARD);
+        panel.setPadding(dp(18), dp(14), dp(18), dp(14));
+        sv.addView(panel);
+
+        AlertDialog dialog = new AlertDialog.Builder(this, android.R.style.Theme_DeviceDefault_Dialog_Alert)
+                .setTitle("Smart Home Integrations")
+                .setView(sv)
+                .setNegativeButton("Close", (d, w) -> refreshAll())
+                .create();
+
+        Runnable[] rebuild = new Runnable[1];
+        rebuild[0] = () -> {
+            panel.removeAllViews();
+            String haUrl = SmartHomeStore.getHaUrl(this);
+            String haTok = SmartHomeStore.getHaToken(this);
+            int haCount = SmartHomeStore.getHaTargets(this).size();
+            panel.addView(makeSectionLabel("HOME ASSISTANT"));
+            panel.addView(makeDialogRow("Home Assistant Server URL", haUrl.isEmpty() ? "Not set (e.g. http://192.168.0.10:8123)" : haUrl, v ->
+                    promptText("Home Assistant URL", haUrl.isEmpty() ? "http://192.168.0." : haUrl, val -> {
+                        SmartHomeStore.setHaUrl(this, val);
+                        rebuild[0].run();
+                    })));
+            panel.addView(makeDialogRow("Long-Lived Access Token", haTok.isEmpty() ? "Not set" : "Saved (" + haTok.length() + " chars)", v ->
+                    promptText("Home Assistant Token", haTok, val -> {
+                        SmartHomeStore.setHaToken(this, val);
+                        rebuild[0].run();
+                    })));
+            panel.addView(makeDialogRow("Sync Home Assistant Devices", haCount + " lights, switches & scenes cached", v -> {
+                Toast.makeText(this, "Connecting to Home Assistant...", Toast.LENGTH_SHORT).show();
+                bgExecutor.execute(() -> {
+                    try {
+                        List<SmartHomeStore.SmartTarget> res = SmartHomeClient.fetchHomeAssistantEntities(this);
+                        mainHandler.post(() -> {
+                            Toast.makeText(this, "Synced " + res.size() + " Home Assistant entities!", Toast.LENGTH_LONG).show();
+                            rebuild[0].run();
+                        });
+                    } catch (Exception e) {
+                        mainHandler.post(() -> Toast.makeText(this, "HA Sync failed: " + e.getMessage(), Toast.LENGTH_LONG).show());
+                    }
+                });
+            }));
+
+            String hueIp = SmartHomeStore.getHueIp(this);
+            String hueUser = SmartHomeStore.getHueUser(this);
+            int hueCount = SmartHomeStore.getHueTargets(this).size();
+            panel.addView(makeSectionLabel("PHILIPS HUE BRIDGE"));
+            panel.addView(makeDialogRow("Auto-Discover Hue Bridge", hueIp.isEmpty() ? "Find Bridge IP on your network" : "Bridge IP: " + hueIp, v -> {
+                Toast.makeText(this, "Searching for Philips Hue Bridge...", Toast.LENGTH_SHORT).show();
+                bgExecutor.execute(() -> {
+                    try {
+                        String ip = SmartHomeClient.discoverHueBridgeIp();
+                        SmartHomeStore.setHueIp(this, ip);
+                        mainHandler.post(() -> {
+                            Toast.makeText(this, "Found Hue Bridge at " + ip, Toast.LENGTH_SHORT).show();
+                            rebuild[0].run();
+                        });
+                    } catch (Exception e) {
+                        mainHandler.post(() -> Toast.makeText(this, e.getMessage(), Toast.LENGTH_LONG).show());
+                    }
+                });
+            }));
+            panel.addView(makeDialogRow("Enter Hue Bridge IP Manually", hueIp.isEmpty() ? "Tap to enter IP" : hueIp, v ->
+                    promptText("Hue Bridge IP", hueIp, val -> {
+                        SmartHomeStore.setHueIp(this, val);
+                        rebuild[0].run();
+                    })));
+            panel.addView(makeDialogRow("Pair & Sync Hue Lights (" + hueCount + ")",
+                    hueUser.isEmpty() ? "Press round Link button on Bridge, then tap here" : "Paired · Tap to refresh rooms & lights", v -> {
+                        String ip = SmartHomeStore.getHueIp(this);
+                        if (ip.isEmpty()) {
+                            Toast.makeText(this, "Discover or enter Hue Bridge IP first", Toast.LENGTH_SHORT).show();
+                            return;
+                        }
+                        bgExecutor.execute(() -> {
+                            try {
+                                if (SmartHomeStore.getHueUser(this).isEmpty()) {
+                                    SmartHomeClient.pairHueBridge(this, ip);
+                                } else {
+                                    SmartHomeClient.fetchHueTargets(this);
+                                }
+                                int count = SmartHomeStore.getHueTargets(this).size();
+                                mainHandler.post(() -> {
+                                    Toast.makeText(this, "Hue ready: " + count + " rooms & lights synced!", Toast.LENGTH_LONG).show();
+                                    rebuild[0].run();
+                                });
+                            } catch (Exception e) {
+                                mainHandler.post(() -> Toast.makeText(this, "Hue: " + e.getMessage(), Toast.LENGTH_LONG).show());
+                            }
+                        });
+                    }));
+        };
+
+        rebuild[0].run();
+        dialog.show();
+        if (dialog.getWindow() != null) {
+            dialog.getWindow().setLayout((int) (getResources().getDisplayMetrics().widthPixels * 0.70f), ViewGroup.LayoutParams.WRAP_CONTENT);
+        }
+    }
+
+    private interface TextCallback {
+        void onText(String text);
+    }
+
+    private void promptText(String title, String initial, TextCallback cb) {
+        EditText input = new EditText(this);
+        input.setText(initial);
+        input.setTextColor(TEXT_MAIN);
+        new AlertDialog.Builder(this, android.R.style.Theme_DeviceDefault_Dialog_Alert)
+                .setTitle(title)
+                .setView(input)
+                .setPositiveButton("Save", (d, w) -> cb.onText(input.getText().toString().trim()))
+                .setNegativeButton("Cancel", null)
+                .show();
+    }
+
+    private void showWebhookPrompt(TextCallback cb) {
+        promptText("Enter Smart Home Webhook URL (HTTP GET)", "http://", url -> {
+            if (!url.isEmpty() && !"http://".equals(url)) cb.onText(url);
+        });
     }
 
     private void openCaptureDialog() {
         TextView msg = new TextView(this);
-        msg.setText("Press ANY button on your Sony remote right now.\n\nIf you want raw hardware detection for colliding buttons, enable 'ADB Mode' in the top bar first.");
+        msg.setText("Press ANY button on your Sony remote right now.\n\nIf you want raw hardware detection for colliding buttons, enable 'ADB Raw' in the top bar first.");
         msg.setTextColor(TEXT_MAIN);
         msg.setTextSize(14);
         msg.setPadding(dp(20), dp(16), dp(20), dp(16));
@@ -487,7 +776,6 @@ public class MainActivity extends Activity {
     }
 
     private void addOrOpenCapturedButton(int keyCode, int scanCode, String hidHex, String keyName) {
-        // Ignore if this exact scanCode/keyCode is already mapped, just open it
         for (ButtonMapping existing : MappingStore.load(this)) {
             if ((scanCode > 0 && existing.scanCode == scanCode) || (scanCode <= 0 && keyCode > 0 && existing.keyCode == keyCode)) {
                 showEditButtonDialog(existing);
@@ -524,17 +812,19 @@ public class MainActivity extends Activity {
     }
 
     private void showTimingDialog() {
+        ScrollView sv = new ScrollView(this);
         LinearLayout panel = new LinearLayout(this);
         panel.setOrientation(LinearLayout.VERTICAL);
         panel.setBackgroundColor(BG_CARD);
-        panel.setPadding(dp(20), dp(16), dp(20), dp(16));
+        panel.setPadding(dp(20), dp(14), dp(20), dp(14));
+        sv.addView(panel);
 
         int[] holdOptions = {300, 450, 650, 850};
         int[] doubleOptions = {200, 280, 380, 500};
 
         AlertDialog dialog = new AlertDialog.Builder(this, android.R.style.Theme_DeviceDefault_Dialog_Alert)
                 .setTitle("Press Timing & Feedback")
-                .setView(panel)
+                .setView(sv)
                 .setNegativeButton("Done", (d, w) -> refreshAll())
                 .create();
 
@@ -542,14 +832,14 @@ public class MainActivity extends Activity {
         rebuild[0] = () -> {
             panel.removeAllViews();
             int curHold = MappingStore.getHoldMs(this);
-            panel.addView(makeDialogRow("Press & Hold Duration", curHold + " ms (tap OK to cycle)", v -> {
+            panel.addView(makeDialogRow("Press & Hold Duration", curHold + " ms (OK cycles)", v -> {
                 int idx = 0;
                 for (int i = 0; i < holdOptions.length; i++) if (holdOptions[i] == curHold) idx = (i + 1) % holdOptions.length;
                 MappingStore.setHoldMs(this, holdOptions[idx]);
                 rebuild[0].run();
             }));
             int curDouble = MappingStore.getDoubleMs(this);
-            panel.addView(makeDialogRow("Double Press Window", curDouble + " ms (tap OK to cycle)", v -> {
+            panel.addView(makeDialogRow("Double Press Window", curDouble + " ms (OK cycles)", v -> {
                 int idx = 0;
                 for (int i = 0; i < doubleOptions.length; i++) if (doubleOptions[i] == curDouble) idx = (i + 1) % doubleOptions.length;
                 MappingStore.setDoubleMs(this, doubleOptions[idx]);
@@ -567,21 +857,12 @@ public class MainActivity extends Activity {
     }
 
     private void showRenameDialog(ButtonMapping draft, Runnable onSaved) {
-        EditText input = new EditText(this);
-        input.setText(draft.label);
-        input.setTextColor(TEXT_MAIN);
-        new AlertDialog.Builder(this, android.R.style.Theme_DeviceDefault_Dialog_Alert)
-                .setTitle("Rename Button")
-                .setView(input)
-                .setPositiveButton("Save", (d, w) -> {
-                    String s = input.getText().toString().trim();
-                    if (!s.isEmpty()) {
-                        draft.label = s;
-                        onSaved.run();
-                    }
-                })
-                .setNegativeButton("Cancel", null)
-                .show();
+        promptText("Rename Button", draft.label, s -> {
+            if (!s.isEmpty()) {
+                draft.label = s;
+                onSaved.run();
+            }
+        });
     }
 
     private List<AppItem> loadInstalledApps() {
@@ -609,6 +890,12 @@ public class MainActivity extends Activity {
         return list;
     }
 
+    private View makeHSpacer(int widthDp) {
+        View v = new View(this);
+        v.setLayoutParams(new LinearLayout.LayoutParams(dp(widthDp), 1));
+        return v;
+    }
+
     private TextView makePillButton(String text, View.OnClickListener click) {
         TextView tv = new TextView(this);
         tv.setText(text);
@@ -617,7 +904,7 @@ public class MainActivity extends Activity {
         tv.setTypeface(Typeface.DEFAULT_BOLD);
         tv.setFocusable(true);
         tv.setClickable(true);
-        tv.setPadding(dp(14), dp(8), dp(14), dp(8));
+        tv.setPadding(dp(12), dp(7), dp(12), dp(7));
         tv.setBackground(makeCardSelector());
         tv.setOnClickListener(click);
         return tv;
@@ -627,11 +914,11 @@ public class MainActivity extends Activity {
         TextView tv = new TextView(this);
         tv.setText(text);
         tv.setTextColor(accentBg == ACCENT ? Color.parseColor("#0A0C12") : TEXT_MAIN);
-        tv.setTextSize(13);
+        tv.setTextSize(12);
         tv.setTypeface(Typeface.DEFAULT_BOLD);
         tv.setFocusable(true);
         tv.setClickable(true);
-        tv.setPadding(dp(16), dp(9), dp(16), dp(9));
+        tv.setPadding(dp(14), dp(8), dp(14), dp(8));
         StateListDrawable st = new StateListDrawable();
         st.addState(new int[]{android.R.attr.state_focused}, makeRoundedBg(accentBg, Color.WHITE, 10, 2));
         st.addState(new int[]{}, makeRoundedBg(accentBg, accentBg, 10, 1));
@@ -667,34 +954,87 @@ public class MainActivity extends Activity {
         return row;
     }
 
-    private View makePickerItem(String label, Drawable icon, View.OnClickListener click) {
-        LinearLayout row = new LinearLayout(this);
-        row.setOrientation(LinearLayout.HORIZONTAL);
-        row.setGravity(Gravity.CENTER_VERTICAL);
-        row.setFocusable(true);
-        row.setClickable(true);
-        row.setBackground(makeCardSelector());
-        row.setPadding(dp(14), dp(10), dp(14), dp(10));
-        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        lp.bottomMargin = dp(6);
-        row.setLayoutParams(lp);
-        row.setOnClickListener(click);
+    private View makeDialogGridAction(String label, String sub, boolean rightGap, View.OnClickListener click) {
+        LinearLayout tile = new LinearLayout(this);
+        tile.setOrientation(LinearLayout.VERTICAL);
+        tile.setFocusable(true);
+        tile.setClickable(true);
+        tile.setBackground(makeCardSelector());
+        tile.setPadding(dp(12), dp(10), dp(12), dp(10));
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+        if (rightGap) lp.rightMargin = dp(8);
+        tile.setLayoutParams(lp);
+        tile.setOnClickListener(click);
 
-        if (icon != null) {
-            ImageView iv = new ImageView(this);
-            iv.setImageDrawable(icon);
-            LinearLayout.LayoutParams ilp = new LinearLayout.LayoutParams(dp(28), dp(28));
-            ilp.rightMargin = dp(12);
-            iv.setLayoutParams(ilp);
-            row.addView(iv);
-        }
+        TextView t = new TextView(this);
+        t.setText(label);
+        t.setTextColor(TEXT_MAIN);
+        t.setTextSize(13);
+        t.setTypeface(Typeface.DEFAULT_BOLD);
+        tile.addView(t);
+
+        TextView s = new TextView(this);
+        s.setText(sub);
+        s.setTextColor(ACCENT);
+        s.setTextSize(11);
+        s.setSingleLine(true);
+        s.setEllipsize(TextUtils.TruncateAt.END);
+        tile.addView(s);
+        return tile;
+    }
+
+    private View makeAppGridTile(String label, Drawable icon, View.OnClickListener click) {
+        LinearLayout tile = new LinearLayout(this);
+        tile.setOrientation(LinearLayout.VERTICAL);
+        tile.setGravity(Gravity.CENTER);
+        tile.setFocusable(true);
+        tile.setClickable(true);
+        tile.setBackground(makeCardSelector());
+        tile.setPadding(dp(10), dp(12), dp(10), dp(12));
+        tile.setOnClickListener(click);
+
+        ImageView iv = new ImageView(this);
+        iv.setImageDrawable(icon);
+        LinearLayout.LayoutParams ilp = new LinearLayout.LayoutParams(dp(44), dp(44));
+        ilp.bottomMargin = dp(8);
+        iv.setLayoutParams(ilp);
+        tile.addView(iv);
 
         TextView tv = new TextView(this);
         tv.setText(label);
         tv.setTextColor(TEXT_MAIN);
-        tv.setTextSize(14);
-        row.addView(tv);
-        return row;
+        tv.setTextSize(12);
+        tv.setGravity(Gravity.CENTER);
+        tv.setSingleLine(true);
+        tv.setEllipsize(TextUtils.TruncateAt.END);
+        tile.addView(tv);
+        return tile;
+    }
+
+    private View makeTextGridTile(String label, String tag, int tagColor, View.OnClickListener click) {
+        LinearLayout tile = new LinearLayout(this);
+        tile.setOrientation(LinearLayout.VERTICAL);
+        tile.setFocusable(true);
+        tile.setClickable(true);
+        tile.setBackground(makeCardSelector());
+        tile.setPadding(dp(12), dp(12), dp(12), dp(12));
+        tile.setOnClickListener(click);
+
+        TextView t = new TextView(this);
+        t.setText(tag);
+        t.setTextColor(tagColor);
+        t.setTextSize(10);
+        t.setTypeface(Typeface.DEFAULT_BOLD);
+        tile.addView(t);
+
+        TextView v = new TextView(this);
+        v.setText(label);
+        v.setTextColor(TEXT_MAIN);
+        v.setTextSize(13);
+        v.setSingleLine(true);
+        v.setEllipsize(TextUtils.TruncateAt.END);
+        tile.addView(v);
+        return tile;
     }
 
     private TextView makeSectionLabel(String text) {
@@ -703,8 +1043,20 @@ public class MainActivity extends Activity {
         tv.setTextColor(ACCENT);
         tv.setTextSize(11);
         tv.setTypeface(Typeface.DEFAULT_BOLD);
-        tv.setPadding(dp(4), dp(10), dp(4), dp(6));
+        tv.setPadding(dp(2), dp(8), dp(2), dp(6));
         return tv;
+    }
+
+    private StateListDrawable makeTabBg(boolean selected) {
+        StateListDrawable st = new StateListDrawable();
+        if (selected) {
+            st.addState(new int[]{android.R.attr.state_focused}, makeRoundedBg(ACCENT, Color.WHITE, 10, 2));
+            st.addState(new int[]{}, makeRoundedBg(ACCENT, ACCENT, 10, 1));
+        } else {
+            st.addState(new int[]{android.R.attr.state_focused}, makeRoundedBg(BG_CARD_FOCUS, ACCENT, 10, 2));
+            st.addState(new int[]{}, makeRoundedBg(Color.parseColor("#1D2332"), Color.parseColor("#2E384F"), 10, 1));
+        }
+        return st;
     }
 
     private StateListDrawable makeCardSelector() {

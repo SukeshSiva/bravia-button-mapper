@@ -17,6 +17,12 @@ public class ActionSpec {
     public static final String TYPE_MEDIA_PREV = "MEDIA_PREV";
     public static final String TYPE_MUTE = "MUTE";
     public static final String TYPE_TV_INPUT = "TV_INPUT";
+    public static final String TYPE_HA_TOGGLE = "HA_TOGGLE";
+    public static final String TYPE_HA_ON = "HA_ON";
+    public static final String TYPE_HA_OFF = "HA_OFF";
+    public static final String TYPE_HUE_GROUP_TOGGLE = "HUE_GROUP_TOGGLE";
+    public static final String TYPE_HUE_LIGHT_TOGGLE = "HUE_LIGHT_TOGGLE";
+    public static final String TYPE_WEBHOOK = "WEBHOOK";
 
     public final String type;
     public final String value;
@@ -51,6 +57,12 @@ public class ActionSpec {
             case TYPE_MUTE: return "Volume Mute";
             case TYPE_TV_INPUT: return "TV Inputs";
             case TYPE_APP: return "Launch App";
+            case TYPE_HA_TOGGLE: return "Home Assistant Toggle";
+            case TYPE_HA_ON: return "Home Assistant On";
+            case TYPE_HA_OFF: return "Home Assistant Off";
+            case TYPE_HUE_GROUP_TOGGLE: return "Hue Room Toggle";
+            case TYPE_HUE_LIGHT_TOGGLE: return "Hue Light Toggle";
+            case TYPE_WEBHOOK: return "Smart Home Webhook";
             default: return "Default (No override)";
         }
     }
