@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Bravia Button Mapper</string>
+    <string name="accessibility_service_label">Bravia Button Mapper</string>
+    <string name="accessibility_service_description">Maps Sony Bravia and Android TV remote buttons by hardware scanCode + keyCode for Single Press, Double Press, and Press &amp; Hold actions without root.</string>
+</resources>

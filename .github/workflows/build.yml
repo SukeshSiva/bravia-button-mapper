@@ -1,0 +1,27 @@
+name: Build Bravia Button Mapper APK
+
+on:
+  push:
+    branches: [ main ]
+  pull_request:
+    branches: [ main ]
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: 'temurin'
+          java-version: '17'
+      - name: Make gradlew executable
+        run: chmod +x gradlew
+      - name: Build Debug & Release APKs
+        run: ./gradlew assembleDebug assembleRelease --no-daemon
+      - name: Upload APK Artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: bravia-button-mapper-apks
+          path: app/build/outputs/apk/**/*.apk
