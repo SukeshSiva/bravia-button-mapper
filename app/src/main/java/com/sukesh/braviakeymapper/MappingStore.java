@@ -187,6 +187,24 @@ public class MappingStore {
         return false;
     }
 
+    public static int toLinuxEvKeyCode(int androidKeyCode) {
+        if (androidKeyCode >= KeyEvent.KEYCODE_BUTTON_1 && androidKeyCode <= KeyEvent.KEYCODE_BUTTON_16) {
+            return 256 + (androidKeyCode - KeyEvent.KEYCODE_BUTTON_1);
+        }
+        if (androidKeyCode >= KeyEvent.KEYCODE_F5 && androidKeyCode <= KeyEvent.KEYCODE_F10) {
+            return 63 + (androidKeyCode - KeyEvent.KEYCODE_F5);
+        }
+        if (androidKeyCode == KeyEvent.KEYCODE_F11) return 87;
+        if (androidKeyCode == KeyEvent.KEYCODE_F12) return 88;
+        return 0;
+    }
+
+    public static boolean isVirtualLinuxScanCode(int scanCode) {
+        return (scanCode >= 256 && scanCode <= 271)
+                || (scanCode >= 63 && scanCode <= 68)
+                || scanCode == 87 || scanCode == 88;
+    }
+
     public static String virtualKeyName(int keyCode) {
         if (keyCode <= 0) return "Off";
         return KeyEvent.keyCodeToString(keyCode).replace("KEYCODE_", "") + " (" + keyCode + ")";

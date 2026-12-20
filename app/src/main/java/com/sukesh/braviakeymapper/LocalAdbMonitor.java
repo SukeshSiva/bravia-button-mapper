@@ -109,19 +109,40 @@ public class LocalAdbMonitor {
         }
     }
 
-    public void injectKey(int keyCode, boolean longPress) {
-        if (keyCode <= 0) return;
+    public void injectKey(int androidKeyCode, boolean down) {
+        final int linuxCode = MappingStore.toLinuxEvKeyCode(androidKeyCode);
+        if (linuxCode <= 0) return;
         injectExec.execute(() -> {
-            String cmd = "input keyevent " + (longPress ? "--longpress " : "") + keyCode + "\n";
+            String cmd = "{\"id\":1,\"command\":\"inject\",\"events\":[1," + linuxCode + "," + (down ? 1 : 0) + ",0,0,0]}\n";
             try {
                 sendToShell(cmd);
             } catch (Exception e) {
-                Log.w(TAG, "Injector reconnect after error: " + e.getMessage());
+                Log.w(TAG, "uinput reconnect after error: " + e.getMessage());
                 closeInjector();
                 try {
                     sendToShell(cmd);
                 } catch (Exception ex) {
-                    Log.w(TAG, "Virtual key inject failed", ex);
+                    Log.w(TAG, "uinput inject failed", ex);
+                }
+            }
+        });
+    }
+
+    public void tapVirtualKey(int androidKeyCode) {
+        final int linuxCode = MappingStore.toLinuxEvKeyCode(androidKeyCode);
+        if (linuxCode <= 0) return;
+        injectExec.execute(() -> {
+            String cmd = "{\"id\":1,\"command\":\"inject\",\"events\":[1," + linuxCode + ",1,0,0,0]}\n"
+                    + "{\"id\":1,\"command\":\"delay\",\"duration\":45}\n"
+                    + "{\"id\":1,\"command\":\"inject\",\"events\":[1," + linuxCode + ",0,0,0,0]}\n";
+            try {
+                sendToShell(cmd);
+            } catch (Exception e) {
+                closeInjector();
+                try {
+                    sendToShell(cmd);
+                } catch (Exception ex) {
+                    Log.w(TAG, "uinput tap failed", ex);
                 }
             }
         });
@@ -137,10 +158,10 @@ public class LocalAdbMonitor {
             return;
         }
         closeInjector();
-        Socket s = connectAndAuth("host::bravia-injector");
+        Socket s = connectAndAuth("host::bravia-uinput");
         OutputStream out = s.getOutputStream();
         InputStream in = s.getInputStream();
-        writePacket(out, A_OPEN, injectLocalId, 0, "shell:\0".getBytes(StandardCharsets.UTF_8));
+        writePacket(out, A_OPEN, injectLocalId, 0, "shell:uinput -\0".getBytes(StandardCharsets.UTF_8));
         int remoteId = 0;
         while (true) {
             Packet p = readPacket(in);
@@ -149,13 +170,21 @@ public class LocalAdbMonitor {
                 break;
             } else if (p.cmd == A_CLSE) {
                 s.close();
-                throw new IOException("Injector shell closed");
+                throw new IOException("uinput shell closed");
             }
         }
         injectSocket = s;
         injectOut = out;
         injectIn = in;
         injectRemoteId = remoteId;
+
+        String regJson = "{\"id\":1,\"type\":\"uinput\",\"command\":\"register\",\"name\":\"Bravia Virtual Remote\","
+                + "\"vid\":4660,\"pid\":22136,\"bus\":\"usb\",\"configuration\":["
+                + "{\"type\":100,\"data\":[1]},"
+                + "{\"type\":101,\"data\":[63,64,65,66,67,68,87,88,256,257,258,259,260,261,262,263,264,265,266,267,268,269,270,271]}"
+                + "]}\n"
+                + "{\"id\":1,\"command\":\"delay\",\"duration\":250}\n";
+        writePacket(out, A_WRTE, injectLocalId, remoteId, regJson.getBytes(StandardCharsets.UTF_8));
 
         // Drain shell output quietly in background so ADB stream never stalls on full buffer
         final InputStream drainIn = in;
@@ -221,6 +250,7 @@ public class LocalAdbMonitor {
                 OutputStream out = sock.getOutputStream();
 
                 statusText = "Connected (getevent active)";
+        ensureInjectorQuiet();
                 int localId = 1;
                 writePacket(out, A_OPEN, localId, 0, "shell:getevent -lt\0".getBytes(StandardCharsets.UTF_8));
 
@@ -259,6 +289,16 @@ public class LocalAdbMonitor {
         }
     }
 
+    private void ensureInjectorQuiet() {
+        injectExec.execute(() -> {
+            try {
+                ensureInjectorOpen();
+            } catch (Exception e) {
+                Log.w(TAG, "uinput pre-register failed: " + e.getMessage());
+            }
+        });
+    }
+
     private void processGeteventLine(String line, Map<String, String> lastMscScan) {
         Matcher m = LINE_EV.matcher(line);
         if (!m.matches()) return;
@@ -278,7 +318,7 @@ public class LocalAdbMonitor {
 
             int scanCode = parseEvKeyCode(codeStr, lastMscScan.get(dev));
             String hid = lastMscScan.getOrDefault(dev, "");
-            if (scanCode > 0) {
+            if (scanCode > 0 && !MappingStore.isVirtualLinuxScanCode(scanCode)) {
                 callback.onRawKeyEvent(scanCode, hid, codeStr, isDown);
             }
         }

@@ -39,9 +39,15 @@ public class KeyMapperAccessibilityService extends AccessibilityService {
         return adbMonitor != null ? adbMonitor.getStatusText() : "Off";
     }
 
-    public void injectVirtualKey(int keyCode, boolean longPress) {
+    public void injectVirtualKey(int keyCode, boolean down) {
         if (adbMonitor != null) {
-            adbMonitor.injectKey(keyCode, longPress);
+            adbMonitor.injectKey(keyCode, down);
+        }
+    }
+
+    public void tapVirtualKey(int keyCode) {
+        if (adbMonitor != null) {
+            adbMonitor.tapVirtualKey(keyCode);
         }
     }
 
@@ -91,15 +97,11 @@ public class KeyMapperAccessibilityService extends AccessibilityService {
             return;
         }
 
-        // Any unmapped Sony/remote button relays a harmless unique virtual KeyCode so other apps (e.g. HA QuickBars) can bind it cleanly.
+        // Relay unmapped remote button directly as real kernel uinput DOWN/UP so external apps (e.g. HA QuickBars) detect 1x, 2x, and Hold natively
         ButtonMapping relay = MappingStore.findForRelay(this, scanCode);
         if (relay != null && relay.virtualKeyCode > 0) {
             lastAdbMappedAtMs = android.os.SystemClock.uptimeMillis();
-            if (down) {
-                gestureEngine.onRelayDown(this, relay.id, relay.virtualKeyCode, (kc, lp) -> injectVirtualKey(kc, lp));
-            } else {
-                gestureEngine.onRelayUp(relay.id, relay.virtualKeyCode, (kc, lp) -> injectVirtualKey(kc, lp));
-            }
+            injectVirtualKey(relay.virtualKeyCode, down);
         }
     }
 
@@ -123,7 +125,10 @@ public class KeyMapperAccessibilityService extends AccessibilityService {
             return !isNavigationKey(keyCode);
         }
 
-        // Never intercept our own injected harmless virtual keys (scanCode == 0); pass straight to HA QuickBars / other apps
+        // Never intercept our own uinput virtual keys; pass straight through to HA QuickBars / other apps
+        if (MappingStore.isReservedVirtualKey(keyCode) && MappingStore.toLinuxEvKeyCode(keyCode) == scanCode) {
+            return false;
+        }
         if (scanCode == 0 && MappingStore.isReservedVirtualKey(keyCode)) {
             ButtonMapping explicitKeyMatch = MappingStore.findMatch(this, keyCode, 0);
             if (explicitKeyMatch == null) {

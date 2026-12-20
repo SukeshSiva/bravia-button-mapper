@@ -83,7 +83,7 @@ public class ActionExecutor {
                 if (service instanceof KeyMapperAccessibilityService) {
                     try {
                         int kc = Integer.parseInt(spec.value);
-                        ((KeyMapperAccessibilityService) service).injectVirtualKey(kc, false);
+                        ((KeyMapperAccessibilityService) service).tapVirtualKey(kc);
                     } catch (Exception ignored) {}
                 }
                 break;
