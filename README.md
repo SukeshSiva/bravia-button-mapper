@@ -8,7 +8,8 @@ On Sony Bravia Android/Google TV remotes (e.g. `SONY TV VRC 001`), several dedic
 **Bravia Button Mapper** solves this cleanly:
 1. **ScanCode + KeyCode Priority Matching:** Differentiates buttons by `KeyEvent.getScanCode()` first so distinct hardware buttons never collide.
 2. **Optional Local ADB `getevent` Engine:** Built-in `127.0.0.1:5555` `getevent` listener for TVs/buttons where Android strips `scanCode` from Accessibility events, paired with Accessibility consumption so the stock action never double-fires.
-3. **Auto-Starts on Reboot:** `AccessibilityService` persistence + `BootReceiver` (`BOOT_COMPLETED` / `LOCKED_BOOT_COMPLETED`) ensures remaps work automatically after restarting your TV.
+3. **Unique Virtual-Key Relay for External Apps (`Relay: ON`):** Any button left unmapped in Bravia Button Mapper automatically suppresses the colliding Sony raw key and emits a harmless, unique Android `KeyCode` (`KEYCODE_BUTTON_10`–`KEYCODE_BUTTON_16`, etc.) so apps like **QuickBars for Home Assistant**, **Tasker**, or **Monet** can bind Sony Pictures Core (`496` → `BUTTON_10`), SonyLIV (`509` → `BUTTON_11`), and other vendor keys independently without colliding!
+4. **Auto-Starts on Reboot:** `AccessibilityService` persistence + `BootReceiver` (`BOOT_COMPLETED` / `LOCKED_BOOT_COMPLETED`) ensures remaps work automatically after restarting your TV.
 4. **Remote-First Grid TV UI:**
    - **2-Column Button Grid** showing Single / Double / Hold mappings at a glance.
    - **Tabbed 4-Column Visual App Grid**, **3-Column System & Media Grid**, and **Smart Home Grid** so you never have to scroll a huge list.

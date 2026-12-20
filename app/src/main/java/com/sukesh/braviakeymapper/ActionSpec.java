@@ -23,6 +23,7 @@ public class ActionSpec {
     public static final String TYPE_HUE_GROUP_TOGGLE = "HUE_GROUP_TOGGLE";
     public static final String TYPE_HUE_LIGHT_TOGGLE = "HUE_LIGHT_TOGGLE";
     public static final String TYPE_WEBHOOK = "WEBHOOK";
+    public static final String TYPE_VIRTUAL_KEY = "VIRTUAL_KEY";
 
     public final String type;
     public final String value;
@@ -63,6 +64,7 @@ public class ActionSpec {
             case TYPE_HUE_GROUP_TOGGLE: return "Hue Room Toggle";
             case TYPE_HUE_LIGHT_TOGGLE: return "Hue Light Toggle";
             case TYPE_WEBHOOK: return "Smart Home Webhook";
+            case TYPE_VIRTUAL_KEY: return "Virtual Key (Other Apps)";
             default: return "Default (No override)";
         }
     }

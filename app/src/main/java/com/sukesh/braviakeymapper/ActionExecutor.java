@@ -79,6 +79,14 @@ public class ActionExecutor {
             case ActionSpec.TYPE_WEBHOOK:
                 runSmart(appCtx, spec.label, () -> SmartHomeClient.triggerWebhook(spec.value));
                 break;
+            case ActionSpec.TYPE_VIRTUAL_KEY:
+                if (service instanceof KeyMapperAccessibilityService) {
+                    try {
+                        int kc = Integer.parseInt(spec.value);
+                        ((KeyMapperAccessibilityService) service).injectVirtualKey(kc, false);
+                    } catch (Exception ignored) {}
+                }
+                break;
             default:
                 break;
         }

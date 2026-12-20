@@ -50,6 +50,7 @@ public class MainActivity extends Activity {
 
     private TextView svcBadge;
     private TextView smartBadge;
+    private TextView relayBadge;
     private TextView adbBadge;
     private TextView timingBtn;
     private TextView liveKeyText;
@@ -126,6 +127,10 @@ public class MainActivity extends Activity {
         header.addView(smartBadge);
         header.addView(makeHSpacer(8));
 
+        relayBadge = makePillButton("Relay: ON", v -> toggleVirtualRelay());
+        header.addView(relayBadge);
+        header.addView(makeHSpacer(8));
+
         adbBadge = makePillButton("ADB Raw", v -> toggleAdbFallback());
         header.addView(adbBadge);
         header.addView(makeHSpacer(8));
@@ -186,6 +191,10 @@ public class MainActivity extends Activity {
         int smartCount = SmartHomeStore.getHaTargets(this).size() + SmartHomeStore.getHueTargets(this).size();
         smartBadge.setText(smartCount > 0 ? ("Smart Home (" + smartCount + ")") : "Smart Home");
         smartBadge.setTextColor(smartCount > 0 ? PURPLE : TEXT_MAIN);
+
+        boolean relayOn = MappingStore.isVirtualRelayEnabled(this);
+        relayBadge.setText(relayOn ? "Relay: ON" : "Relay: OFF");
+        relayBadge.setTextColor(relayOn ? ACCENT : TEXT_MUTED);
 
         boolean adbOn = MappingStore.isAdbFallbackEnabled(this);
         KeyMapperAccessibilityService svc = KeyMapperAccessibilityService.getInstance();
@@ -266,23 +275,27 @@ public class MainActivity extends Activity {
         name.setEllipsize(TextUtils.TruncateAt.END);
         nameCol.addView(name);
 
+        boolean active = m.enabled && m.hasAnyCustomAction();
+        boolean relaying = !active && MappingStore.isVirtualRelayEnabled(this) && m.virtualKeyCode > 0;
+
         String codeInfo = (m.scanCode > 0 ? "Scan " + m.scanCode : "Key " + m.keyCode)
-                + (m.hidHex.isEmpty() ? "" : " · " + m.hidHex);
+                + (relaying ? (" -> " + MappingStore.virtualKeyName(m.virtualKeyCode))
+                : (m.hidHex.isEmpty() ? "" : " · " + m.hidHex));
         TextView meta = new TextView(this);
         meta.setText(codeInfo);
-        meta.setTextColor(TEXT_MUTED);
+        meta.setTextColor(relaying ? ACCENT : TEXT_MUTED);
         meta.setTextSize(10);
         nameCol.addView(meta);
         top.addView(nameCol);
 
         TextView state = new TextView(this);
-        boolean active = m.enabled && m.hasAnyCustomAction();
-        state.setText(active ? "ACTIVE" : "OFF");
+        state.setText(active ? "ACTIVE" : (relaying ? "RELAY" : "OFF"));
         state.setTextSize(10);
         state.setTypeface(Typeface.DEFAULT_BOLD);
-        state.setTextColor(active ? GREEN : TEXT_MUTED);
+        int badgeColor = active ? GREEN : (relaying ? ACCENT : TEXT_MUTED);
+        state.setTextColor(badgeColor);
         state.setPadding(dp(9), dp(3), dp(9), dp(3));
-        state.setBackground(makeRoundedBg(Color.parseColor("#0D1119"), active ? GREEN : Color.parseColor("#2A3347"), 8, 1));
+        state.setBackground(makeRoundedBg(Color.parseColor("#0D1119"), active || relaying ? badgeColor : Color.parseColor("#2A3347"), 8, 1));
         top.addView(state);
         card.addView(top);
 
@@ -387,6 +400,16 @@ public class MainActivity extends Activity {
                         rebuild[0].run();
                     })));
             panel.addView(gRow);
+
+            String vkSub = draft.virtualKeyCode > 0
+                    ? ("Emits " + MappingStore.virtualKeyName(draft.virtualKeyCode) + " for other apps (e.g. HA QuickBars) when unmapped")
+                    : "Disabled (passes raw colliding key through)";
+            panel.addView(makeDialogRow("Virtual Key ID (Other Apps)", vkSub, v ->
+                    showVirtualKeyPicker(draft, () -> {
+                        MappingStore.upsert(this, draft);
+                        refreshList();
+                        rebuild[0].run();
+                    })));
 
             LinearLayout bottomRow = new LinearLayout(this);
             bottomRow.setOrientation(LinearLayout.HORIZONTAL);
@@ -786,10 +809,80 @@ public class MainActivity extends Activity {
         String niceName = scanCode > 0
                 ? ("Button ScanCode " + scanCode)
                 : keyName.replace("KEYCODE_", "").replace('_', ' ');
-        ButtonMapping created = new ButtonMapping(id, niceName, keyCode, scanCode, hidHex, false, null, null, null);
+        ButtonMapping created = new ButtonMapping(id, niceName, keyCode, scanCode, hidHex, false,
+                MappingStore.nextFreeVirtualKey(this), null, null, null);
         MappingStore.upsert(this, created);
         refreshList();
         showEditButtonDialog(created);
+    }
+
+    private void toggleVirtualRelay() {
+        boolean next = !MappingStore.isVirtualRelayEnabled(this);
+        MappingStore.setVirtualRelayEnabled(this, next);
+        if (next && !MappingStore.isAdbFallbackEnabled(this)) {
+            Toast.makeText(this, "Turn on 'ADB Raw' so unmapped Sony buttons can emit Virtual Keys", Toast.LENGTH_LONG).show();
+        }
+        refreshAll();
+    }
+
+    private void showVirtualKeyPicker(ButtonMapping draft, Runnable onPicked) {
+        ScrollView sv = new ScrollView(this);
+        sv.setLayoutParams(new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(320)));
+        LinearLayout grid = new LinearLayout(this);
+        grid.setOrientation(LinearLayout.VERTICAL);
+        grid.setBackgroundColor(BG_CARD);
+        grid.setPadding(dp(16), dp(12), dp(16), dp(12));
+        sv.addView(grid);
+
+        AlertDialog dlg = new AlertDialog.Builder(this, android.R.style.Theme_DeviceDefault_Dialog_Alert)
+                .setTitle("Pick Unique Virtual Key -> " + draft.label)
+                .setView(sv)
+                .setNegativeButton("Cancel", null)
+                .create();
+
+        List<View> tiles = new ArrayList<>();
+        tiles.add(makeTextGridTile("Disable Relay", "Pass raw key", AMBER, v -> {
+            draft.virtualKeyCode = -1;
+            dlg.dismiss();
+            onPicked.run();
+        }));
+        for (int kc : MappingStore.VIRTUAL_KEY_POOL) {
+            final int code = kc;
+            tiles.add(makeTextGridTile(MappingStore.virtualKeyName(code), "Virtual Key", ACCENT, v -> {
+                draft.virtualKeyCode = code;
+                dlg.dismiss();
+                onPicked.run();
+            }));
+        }
+
+        int cols = 3;
+        for (int i = 0; i < tiles.size(); i += cols) {
+            LinearLayout row = new LinearLayout(this);
+            row.setOrientation(LinearLayout.HORIZONTAL);
+            LinearLayout.LayoutParams rlp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            rlp.bottomMargin = dp(8);
+            row.setLayoutParams(rlp);
+            for (int c = 0; c < cols; c++) {
+                int idx = i + c;
+                if (idx < tiles.size()) {
+                    View t = tiles.get(idx);
+                    LinearLayout.LayoutParams clp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+                    if (c < cols - 1) clp.rightMargin = dp(8);
+                    t.setLayoutParams(clp);
+                    row.addView(t);
+                } else {
+                    View sp = new View(this);
+                    sp.setLayoutParams(new LinearLayout.LayoutParams(0, 1, 1f));
+                    row.addView(sp);
+                }
+            }
+            grid.addView(row);
+        }
+
+        dlg.show();
+        if (dlg.getWindow() != null) {
+            dlg.getWindow().setLayout((int) (getResources().getDisplayMetrics().widthPixels * 0.78f), ViewGroup.LayoutParams.WRAP_CONTENT);
+        }
     }
 
     private void onObservedKey(int keyCode, int scanCode, String hidHex, String keyName, String source, boolean down) {

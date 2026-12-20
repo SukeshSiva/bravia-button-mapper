@@ -4,7 +4,6 @@ import android.content.Context;
 import android.util.Base64;
 import android.util.Log;
 
-import java.io.BufferedReader;
 import java.io.ByteArrayOutputStream;
 import java.io.File;
 import java.io.FileInputStream;
@@ -12,7 +11,6 @@ import java.io.FileOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
-import java.io.StringReader;
 import java.math.BigInteger;
 import java.net.InetSocketAddress;
 import java.net.Socket;
@@ -28,14 +26,15 @@ import java.security.spec.PKCS8EncodedKeySpec;
 import java.security.spec.X509EncodedKeySpec;
 import java.util.HashMap;
 import java.util.Map;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 import javax.crypto.Cipher;
 
 /**
- * Lightweight optional local-ADB (127.0.0.1:5555) getevent reader.
- * Used as fallback if Android strips scanCode inside AccessibilityService on certain TVs.
+ * Lightweight local-ADB (127.0.0.1:5555) getevent reader + persistent shell key injector.
  */
 public class LocalAdbMonitor {
     private static final String TAG = "BraviaAdbMon";
@@ -65,10 +64,18 @@ public class LocalAdbMonitor {
 
     private final Context ctx;
     private final EventCallback callback;
+    private final ExecutorService injectExec = Executors.newSingleThreadExecutor();
     private volatile boolean running = false;
     private volatile String statusText = "Stopped";
     private Thread workerThread;
     private Socket activeSocket;
+
+    // Dedicated persistent shell stream for fast <20ms virtual key injection
+    private Socket injectSocket;
+    private OutputStream injectOut;
+    private InputStream injectIn;
+    private int injectLocalId = 1;
+    private int injectRemoteId = 0;
 
     public LocalAdbMonitor(Context ctx, EventCallback callback) {
         this.ctx = ctx.getApplicationContext();
@@ -77,6 +84,10 @@ public class LocalAdbMonitor {
 
     public String getStatusText() {
         return statusText;
+    }
+
+    public boolean isConnected() {
+        return running && activeSocket != null && !activeSocket.isClosed();
     }
 
     public synchronized void start() {
@@ -91,9 +102,111 @@ public class LocalAdbMonitor {
         statusText = "Stopped";
         closeQuiet(activeSocket);
         activeSocket = null;
+        closeInjector();
         if (workerThread != null) {
             workerThread.interrupt();
             workerThread = null;
+        }
+    }
+
+    public void injectKey(int keyCode, boolean longPress) {
+        if (keyCode <= 0) return;
+        injectExec.execute(() -> {
+            String cmd = "input keyevent " + (longPress ? "--longpress " : "") + keyCode + "\n";
+            try {
+                sendToShell(cmd);
+            } catch (Exception e) {
+                Log.w(TAG, "Injector reconnect after error: " + e.getMessage());
+                closeInjector();
+                try {
+                    sendToShell(cmd);
+                } catch (Exception ex) {
+                    Log.w(TAG, "Virtual key inject failed", ex);
+                }
+            }
+        });
+    }
+
+    private synchronized void sendToShell(String command) throws Exception {
+        ensureInjectorOpen();
+        writePacket(injectOut, A_WRTE, injectLocalId, injectRemoteId, command.getBytes(StandardCharsets.UTF_8));
+    }
+
+    private void ensureInjectorOpen() throws Exception {
+        if (injectSocket != null && !injectSocket.isClosed() && injectRemoteId != 0) {
+            return;
+        }
+        closeInjector();
+        Socket s = connectAndAuth("host::bravia-injector");
+        OutputStream out = s.getOutputStream();
+        InputStream in = s.getInputStream();
+        writePacket(out, A_OPEN, injectLocalId, 0, "shell:\0".getBytes(StandardCharsets.UTF_8));
+        int remoteId = 0;
+        while (true) {
+            Packet p = readPacket(in);
+            if (p.cmd == A_OKAY) {
+                remoteId = p.arg0;
+                break;
+            } else if (p.cmd == A_CLSE) {
+                s.close();
+                throw new IOException("Injector shell closed");
+            }
+        }
+        injectSocket = s;
+        injectOut = out;
+        injectIn = in;
+        injectRemoteId = remoteId;
+
+        // Drain shell output quietly in background so ADB stream never stalls on full buffer
+        final InputStream drainIn = in;
+        final OutputStream drainOut = out;
+        final int rId = remoteId;
+        new Thread(() -> {
+            try {
+                while (injectSocket == s && !s.isClosed()) {
+                    Packet p = readPacket(drainIn);
+                    if (p.cmd == A_WRTE) {
+                        writePacket(drainOut, A_OKAY, injectLocalId, rId, new byte[0]);
+                    } else if (p.cmd == A_CLSE) {
+                        break;
+                    }
+                }
+            } catch (Exception ignored) {}
+        }, "BraviaAdbInjectDrain").start();
+    }
+
+    private void closeInjector() {
+        injectRemoteId = 0;
+        closeQuiet(injectSocket);
+        injectSocket = null;
+        injectOut = null;
+        injectIn = null;
+    }
+
+    private Socket connectAndAuth(String identity) throws Exception {
+        KeyPair kp = loadOrCreateKeys();
+        Socket sock = new Socket();
+        sock.connect(new InetSocketAddress("127.0.0.1", 5555), 3000);
+        InputStream in = sock.getInputStream();
+        OutputStream out = sock.getOutputStream();
+
+        writePacket(out, A_CNXN, 0x01000000, 256 * 1024, (identity + "\0").getBytes(StandardCharsets.UTF_8));
+        boolean sentSig = false;
+        while (true) {
+            Packet p = readPacket(in);
+            if (p.cmd == A_CNXN) {
+                return sock;
+            } else if (p.cmd == A_AUTH && p.arg0 == AUTH_TOKEN) {
+                if (!sentSig) {
+                    sentSig = true;
+                    byte[] sig = signToken(kp.getPrivate(), p.payload);
+                    writePacket(out, A_AUTH, AUTH_SIGNATURE, 0, sig);
+                } else {
+                    statusText = "Waiting TV Allow popup...";
+                    byte[] pub = encodeAdbPublicKey((RSAPublicKey) kp.getPublic());
+                    writePacket(out, A_AUTH, AUTH_RSAPUBLICKEY, 0, pub);
+                }
+            }
         }
     }
 
@@ -102,32 +215,10 @@ public class LocalAdbMonitor {
             Socket sock = null;
             try {
                 statusText = "Connecting 127.0.0.1:5555...";
-                KeyPair kp = loadOrCreateKeys();
-                sock = new Socket();
-                sock.connect(new InetSocketAddress("127.0.0.1", 5555), 3000);
+                sock = connectAndAuth("host::bravia-mapper");
                 activeSocket = sock;
                 InputStream in = sock.getInputStream();
                 OutputStream out = sock.getOutputStream();
-
-                // CNXN
-                writePacket(out, A_CNXN, 0x01000000, 256 * 1024, "host::bravia-mapper\0".getBytes(StandardCharsets.UTF_8));
-                boolean sentSig = false;
-                while (running) {
-                    Packet p = readPacket(in);
-                    if (p.cmd == A_CNXN) {
-                        break;
-                    } else if (p.cmd == A_AUTH && p.arg0 == AUTH_TOKEN) {
-                        if (!sentSig) {
-                            sentSig = true;
-                            byte[] sig = signToken(kp.getPrivate(), p.payload);
-                            writePacket(out, A_AUTH, AUTH_SIGNATURE, 0, sig);
-                        } else {
-                            statusText = "Waiting TV Allow popup...";
-                            byte[] pub = encodeAdbPublicKey((RSAPublicKey) kp.getPublic());
-                            writePacket(out, A_AUTH, AUTH_RSAPUBLICKEY, 0, pub);
-                        }
-                    }
-                }
 
                 statusText = "Connected (getevent active)";
                 int localId = 1;
@@ -194,13 +285,11 @@ public class LocalAdbMonitor {
     }
 
     private static int parseEvKeyCode(String codeStr, String mscScanHex) {
-        // When getevent -l has a raw hex code (e.g. "01ea", "01fb", "01fd", "01f0", "01fc", "0247", "01e5")
         try {
             if (codeStr.matches("[0-9a-fA-F]{4}")) {
                 return Integer.parseInt(codeStr, 16);
             }
         } catch (Exception ignored) {}
-        // If named by Linux input header, try lower 12-bit usage from MSC_SCAN for Sony consumer keys (0x000c0xxx -> 0x0xxx)
         if (mscScanHex != null && mscScanHex.startsWith("0x000c")) {
             try {
                 return Integer.parseInt(mscScanHex.substring(6), 16);
@@ -239,8 +328,8 @@ public class LocalAdbMonitor {
         int arg0 = hdr.getInt();
         int arg1 = hdr.getInt();
         int len = hdr.getInt();
-        hdr.getInt(); // checksum
-        hdr.getInt(); // magic
+        hdr.getInt();
+        hdr.getInt();
         byte[] data = len > 0 ? readExact(in, len) : new byte[0];
         return new Packet(cmd, arg0, arg1, data);
     }
@@ -286,7 +375,7 @@ public class LocalAdbMonitor {
     }
 
     private static byte[] encodeAdbPublicKey(RSAPublicKey pub) {
-        final int words = 64; // 2048 / 32
+        final int words = 64;
         BigInteger n = pub.getModulus();
         BigInteger r = BigInteger.ONE.shiftLeft(32);
         BigInteger rr = BigInteger.ONE.shiftLeft(2048 * 2).mod(n);

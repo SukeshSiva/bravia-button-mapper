@@ -15,8 +15,6 @@ public class KeyMapperAccessibilityService extends AccessibilityService {
     private final GestureEngine gestureEngine = new GestureEngine();
     private LocalAdbMonitor adbMonitor;
 
-    // Tracks recent raw scanCode key presses observed by LocalAdbMonitor so Accessibility
-    // can suppress colliding keyCode=0 / shared vendor dispatches without blocking unrelated keys.
     private volatile long lastAdbMappedAtMs = 0L;
 
     public static KeyMapperAccessibilityService getInstance() {
@@ -41,6 +39,12 @@ public class KeyMapperAccessibilityService extends AccessibilityService {
         return adbMonitor != null ? adbMonitor.getStatusText() : "Off";
     }
 
+    public void injectVirtualKey(int keyCode, boolean longPress) {
+        if (adbMonitor != null) {
+            adbMonitor.injectKey(keyCode, longPress);
+        }
+    }
+
     public void syncAdbMonitorState() {
         if (MappingStore.isAdbFallbackEnabled(this)) {
             if (adbMonitor == null) {
@@ -62,7 +66,6 @@ public class KeyMapperAccessibilityService extends AccessibilityService {
 
     @Override
     public void onAccessibilityEvent(AccessibilityEvent event) {
-        // Key handling happens strictly in onKeyEvent.
     }
 
     @Override
@@ -80,11 +83,23 @@ public class KeyMapperAccessibilityService extends AccessibilityService {
         CaptureBus.notifyKey(0, scanCode, hidHex, keyName, "ADB getevent", down);
         if (CaptureBus.isCaptureOnlyMode()) return;
 
-        ButtonMapping m = MappingStore.findByScanCode(this, scanCode);
-        if (m != null) {
+        ButtonMapping custom = MappingStore.findByScanCode(this, scanCode);
+        if (custom != null) {
             lastAdbMappedAtMs = android.os.SystemClock.uptimeMillis();
-            if (down) gestureEngine.onKeyDown(this, this, m);
-            else gestureEngine.onKeyUp(this, this, m);
+            if (down) gestureEngine.onKeyDown(this, this, custom);
+            else gestureEngine.onKeyUp(this, this, custom);
+            return;
+        }
+
+        // Any unmapped Sony/remote button relays a harmless unique virtual KeyCode so other apps (e.g. HA QuickBars) can bind it cleanly.
+        ButtonMapping relay = MappingStore.findForRelay(this, scanCode);
+        if (relay != null && relay.virtualKeyCode > 0) {
+            lastAdbMappedAtMs = android.os.SystemClock.uptimeMillis();
+            if (down) {
+                gestureEngine.onRelayDown(this, relay.id, relay.virtualKeyCode, (kc, lp) -> injectVirtualKey(kc, lp));
+            } else {
+                gestureEngine.onRelayUp(relay.id, relay.virtualKeyCode, (kc, lp) -> injectVirtualKey(kc, lp));
+            }
         }
     }
 
@@ -104,13 +119,19 @@ public class KeyMapperAccessibilityService extends AccessibilityService {
             CaptureBus.notifyKey(keyCode, scanCode, "", name, "Accessibility", down);
         }
 
-        // While the user is inside "+ Learn / Capture Any Button", let the UI capture it cleanly
         if (CaptureBus.isCaptureOnlyMode()) {
-            // Do not block DPAD/Back/Home navigation while in app
             return !isNavigationKey(keyCode);
         }
 
-        // Direct Accessibility match (prefers scanCode when Android preserves it)
+        // Never intercept our own injected harmless virtual keys (scanCode == 0); pass straight to HA QuickBars / other apps
+        if (scanCode == 0 && MappingStore.isReservedVirtualKey(keyCode)) {
+            ButtonMapping explicitKeyMatch = MappingStore.findMatch(this, keyCode, 0);
+            if (explicitKeyMatch == null) {
+                return false;
+            }
+        }
+
+        // Direct Accessibility match
         ButtonMapping match = MappingStore.findMatch(this, keyCode, scanCode);
         if (match != null) {
             if (event.getRepeatCount() == 0) {
@@ -120,7 +141,7 @@ public class KeyMapperAccessibilityService extends AccessibilityService {
             return true;
         }
 
-        // If ADB getevent handled a colliding vendor key within the last 400ms, consume its fallback dispatch
+        // Suppress the colliding raw Android key dispatch when ADB getevent handled or relayed the scanCode
         if (MappingStore.isAdbFallbackEnabled(this)
                 && (keyCode == KeyEvent.KEYCODE_UNKNOWN || !isNavigationKey(keyCode))
                 && (android.os.SystemClock.uptimeMillis() - lastAdbMappedAtMs) < 400L) {
