@@ -468,12 +468,12 @@ public class MainActivity extends Activity {
                 .setNegativeButton("Cancel", null)
                 .create();
 
-        final int[] tabIdx = {0}; // 0=Apps Grid, 1=System Grid, 2=Smart Home Grid
-        TextView[] tabViews = new TextView[3];
+        final int[] tabIdx = {0}; // 0=Apps Grid, 1=System Grid, 2=Smart Home Grid, 3=Virtual Keys
+        TextView[] tabViews = new TextView[4];
 
         Runnable[] renderTab = new Runnable[1];
         renderTab[0] = () -> {
-            for (int i = 0; i < 3; i++) {
+            for (int i = 0; i < 4; i++) {
                 boolean sel = (i == tabIdx[0]);
                 tabViews[i].setTextColor(sel ? Color.parseColor("#0A0C12") : TEXT_MAIN);
                 tabViews[i].setBackground(makeTabBg(sel));
@@ -554,7 +554,7 @@ public class MainActivity extends Activity {
                     }
                     gridHost.addView(row);
                 }
-            } else {
+            } else if (tabIdx[0] == 2) {
                 // Smart Home Grid (Home Assistant + Philips Hue + Webhook + Configure)
                 List<View> tiles = new ArrayList<>();
                 tiles.add(makeTextGridTile("Configure HA / Hue", "Setup Smart Home", AMBER, v -> {
@@ -604,18 +604,49 @@ public class MainActivity extends Activity {
                     }
                     gridHost.addView(row);
                 }
+            } else {
+                // 3-column Virtual Keys Grid (to bind in QuickBars / other Accessibility apps)
+                int cols = 3;
+                int[] pool = MappingStore.VIRTUAL_KEY_POOL;
+                for (int i = 0; i < pool.length; i += cols) {
+                    LinearLayout row = new LinearLayout(this);
+                    row.setOrientation(LinearLayout.HORIZONTAL);
+                    LinearLayout.LayoutParams rlp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+                    rlp.bottomMargin = dp(8);
+                    row.setLayoutParams(rlp);
+                    for (int c = 0; c < cols; c++) {
+                        int idx = i + c;
+                        if (idx < pool.length) {
+                            final int vk = pool[idx];
+                            final String vkLabel = MappingStore.virtualKeyName(vk);
+                            View tile = makeTextGridTile(vkLabel, "Virtual Key", ACCENT, v -> {
+                                cb.onPicked(new ActionSpec(ActionSpec.TYPE_VIRTUAL_KEY, String.valueOf(vk), vkLabel));
+                                picker.dismiss();
+                            });
+                            LinearLayout.LayoutParams clp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+                            if (c < cols - 1) clp.rightMargin = dp(8);
+                            tile.setLayoutParams(clp);
+                            row.addView(tile);
+                        } else {
+                            View sp = new View(this);
+                            sp.setLayoutParams(new LinearLayout.LayoutParams(0, 1, 1f));
+                            row.addView(sp);
+                        }
+                    }
+                    gridHost.addView(row);
+                }
             }
         };
 
-        String[] names = {"Apps Grid", "System & Media", "Smart Home"};
-        for (int i = 0; i < 3; i++) {
+        String[] names = {"Apps Grid", "System", "Smart Home", "Virtual Keys"};
+        for (int i = 0; i < 4; i++) {
             final int idx = i;
             TextView tv = makePillButton(names[i], v -> {
                 tabIdx[0] = idx;
                 renderTab[0].run();
             });
             LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
-            if (i < 2) lp.rightMargin = dp(8);
+            if (i < 3) lp.rightMargin = dp(8);
             tv.setLayoutParams(lp);
             tv.setGravity(Gravity.CENTER);
             tabViews[i] = tv;

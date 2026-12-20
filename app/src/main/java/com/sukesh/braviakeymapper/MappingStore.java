@@ -268,7 +268,7 @@ public class MappingStore {
     }
 
     public static boolean isVirtualRelayEnabled(Context ctx) {
-        return prefs(ctx).getBoolean(KEY_VIRTUAL_RELAY, true);
+        return prefs(ctx).getBoolean(KEY_VIRTUAL_RELAY, false);
     }
 
     public static void setVirtualRelayEnabled(Context ctx, boolean on) {

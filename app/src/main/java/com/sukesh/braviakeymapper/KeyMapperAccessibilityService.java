@@ -146,9 +146,12 @@ public class KeyMapperAccessibilityService extends AccessibilityService {
             return true;
         }
 
-        // Suppress the colliding raw Android key dispatch when ADB getevent handled or relayed the scanCode
+        // Suppress colliding raw Sony vendor key immediately (prevents race with downstream launchers like Monet opening JioHotstar)
+        if (MappingStore.isAdbFallbackEnabled(this) && keyCode == KeyEvent.KEYCODE_UNKNOWN) {
+            return true;
+        }
         if (MappingStore.isAdbFallbackEnabled(this)
-                && (keyCode == KeyEvent.KEYCODE_UNKNOWN || !isNavigationKey(keyCode))
+                && !isNavigationKey(keyCode)
                 && (android.os.SystemClock.uptimeMillis() - lastAdbMappedAtMs) < 400L) {
             return true;
         }
