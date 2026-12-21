@@ -22,23 +22,25 @@ public class MappingStore {
     private static final String KEY_TOAST = "show_toast";
     private static final String KEY_VIRTUAL_RELAY = "virtual_relay_unmapped";
     private static final String KEY_MIGRATED_SAFE_VKEYS_V123 = "sony_safe_vkeys_v123";
+    private static final String KEY_MIGRATED_DEAD_VKEYS_V124 = "sony_dead_vkeys_v124";
 
-    // Strictly Sony-free Android KeyCodes (verified absent from BRAVIA 4K AE3 dumpsys window policy mKeyMapping).
-    // Gamepad BUTTON_* keys come first (zero browser/keyboard side effects), followed by unbound F-keys.
+    // Strictly dead/unassigned Android KeyCodes verified on BRAVIA 4K AE3:
+    // - Absent from dumpsys window policy mKeyMapping (no Sony firmware receivers)
+    // - Absent from /system/usr/keychars/Generic.kcm (NO fallback to DPAD_CENTER / BACK / HOME / MENU)
+    // - Zero side effects on MainActivity / TV UI
+    // (Unlike BUTTON_1..16, which ALL have "base: fallback DPAD_CENTER" in Generic.kcm!)
     public static final int[] VIRTUAL_KEY_POOL = new int[]{
-            KeyEvent.KEYCODE_BUTTON_1,  // 188 (Linux 256) - Sony Pictures Core default
-            KeyEvent.KEYCODE_BUTTON_4,  // 191 (Linux 259) - SonyLIV default
-            KeyEvent.KEYCODE_BUTTON_9,  // 196 (Linux 264) - Crunchyroll default
-            KeyEvent.KEYCODE_BUTTON_12, // 199 (Linux 267) - Prime Video default
-            KeyEvent.KEYCODE_BUTTON_14, // 201 (Linux 269) - JioHotstar default
-            KeyEvent.KEYCODE_F6,        // 136 (Linux 64)  - Netflix default
-            KeyEvent.KEYCODE_F7,        // 137 (Linux 65)  - YouTube default
-            KeyEvent.KEYCODE_F8,        // 138 (Linux 66)
-            KeyEvent.KEYCODE_F9,        // 139 (Linux 67)
-            KeyEvent.KEYCODE_F12,       // 142 (Linux 88)
-            KeyEvent.KEYCODE_F5,        // 135 (Linux 63)
-            KeyEvent.KEYCODE_F10,       // 140 (Linux 68)
-            KeyEvent.KEYCODE_F11        // 141 (Linux 87)
+            KeyEvent.KEYCODE_F6,      // 136 (Linux 64)  - Sony Pictures Core default
+            KeyEvent.KEYCODE_F7,      // 137 (Linux 65)  - SonyLIV default
+            KeyEvent.KEYCODE_F8,      // 138 (Linux 66)  - Crunchyroll default
+            KeyEvent.KEYCODE_F9,      // 139 (Linux 67)  - Prime Video default
+            KeyEvent.KEYCODE_F2,      // 132 (Linux 60)  - JioHotstar default
+            KeyEvent.KEYCODE_F3,      // 133 (Linux 61)  - Netflix default
+            KeyEvent.KEYCODE_F4,      // 134 (Linux 62)  - YouTube default
+            KeyEvent.KEYCODE_F12,     // 142 (Linux 88)
+            KeyEvent.KEYCODE_MACRO_2, // 314 (Linux 657) - MACRO_1 is Sony-bound; 2-4 are free
+            KeyEvent.KEYCODE_MACRO_3, // 315 (Linux 658)
+            KeyEvent.KEYCODE_MACRO_4  // 316 (Linux 659)
     };
 
     private static volatile List<ButtonMapping> cache = null;
@@ -72,7 +74,7 @@ public class MappingStore {
             p.edit().putBoolean(KEY_SEEDED, true).apply();
             migrated = true;
         }
-        if (!p.getBoolean(KEY_MIGRATED_SAFE_VKEYS_V123, false)) {
+        if (!p.getBoolean(KEY_MIGRATED_DEAD_VKEYS_V124, false)) {
             for (ButtonMapping m : out) {
                 int safe = defaultVirtualKeyFor(m.scanCode, out);
                 boolean isSonyPreset = m.scanCode == 496 || m.scanCode == 509 || m.scanCode == 507
@@ -94,6 +96,7 @@ public class MappingStore {
             p.edit()
                     .putBoolean(KEY_VIRTUAL_RELAY, true)
                     .putBoolean(KEY_MIGRATED_SAFE_VKEYS_V123, true)
+                    .putBoolean(KEY_MIGRATED_DEAD_VKEYS_V124, true)
                     .apply();
         }
         if (migrated) saveInternal(p, out);
@@ -208,6 +211,19 @@ public class MappingStore {
         return null;
     }
 
+    public static ButtonMapping findAnyByScanCode(Context ctx, int scanCode) {
+        if (scanCode <= 0) return null;
+        boolean relayOn = isVirtualRelayEnabled(ctx);
+        for (ButtonMapping m : load(ctx)) {
+            if (m.scanCode == scanCode) {
+                if ((m.enabled && m.hasAnyCustomAction()) || (relayOn && m.virtualKeyCode > 0)) {
+                    return m;
+                }
+            }
+        }
+        return null;
+    }
+
     public static boolean isReservedVirtualKey(int keyCode) {
         for (int k : VIRTUAL_KEY_POOL) {
             if (k == keyCode) return true;
@@ -216,22 +232,21 @@ public class MappingStore {
     }
 
     public static int toLinuxEvKeyCode(int androidKeyCode) {
-        if (androidKeyCode >= KeyEvent.KEYCODE_BUTTON_1 && androidKeyCode <= KeyEvent.KEYCODE_BUTTON_16) {
-            return 256 + (androidKeyCode - KeyEvent.KEYCODE_BUTTON_1);
+        if (androidKeyCode >= KeyEvent.KEYCODE_F2 && androidKeyCode <= KeyEvent.KEYCODE_F9) {
+            return 60 + (androidKeyCode - KeyEvent.KEYCODE_F2);
         }
-        if (androidKeyCode >= KeyEvent.KEYCODE_F5 && androidKeyCode <= KeyEvent.KEYCODE_F10) {
-            return 63 + (androidKeyCode - KeyEvent.KEYCODE_F5);
-        }
-        if (androidKeyCode == KeyEvent.KEYCODE_F11) return 87;
         if (androidKeyCode == KeyEvent.KEYCODE_F12) return 88;
+        if (androidKeyCode == KeyEvent.KEYCODE_MACRO_2) return 657;
+        if (androidKeyCode == KeyEvent.KEYCODE_MACRO_3) return 658;
+        if (androidKeyCode == KeyEvent.KEYCODE_MACRO_4) return 659;
         return 0;
     }
 
     public static boolean isVirtualLinuxScanCode(int scanCode) {
-        return scanCode == 256 || scanCode == 259 || scanCode == 264
-                || scanCode == 267 || scanCode == 269
-                || (scanCode >= 63 && scanCode <= 68)
-                || scanCode == 87 || scanCode == 88;
+        return (scanCode >= 60 && scanCode <= 62)
+                || (scanCode >= 64 && scanCode <= 67)
+                || scanCode == 88
+                || scanCode == 657 || scanCode == 658 || scanCode == 659;
     }
 
     public static String virtualKeyName(int keyCode) {
@@ -241,13 +256,13 @@ public class MappingStore {
 
     private static int defaultVirtualKeyFor(int scanCode, List<ButtonMapping> existing) {
         switch (scanCode) {
-            case 496: return KeyEvent.KEYCODE_BUTTON_1;  // Sony Pictures Core
-            case 509: return KeyEvent.KEYCODE_BUTTON_4;  // SonyLIV
-            case 507: return KeyEvent.KEYCODE_BUTTON_9;  // Crunchyroll
-            case 490: return KeyEvent.KEYCODE_BUTTON_12; // Prime Video
-            case 508: return KeyEvent.KEYCODE_BUTTON_14; // JioHotstar
-            case 583: return KeyEvent.KEYCODE_F6;        // Netflix
-            case 485: return KeyEvent.KEYCODE_F7;        // YouTube
+            case 496: return KeyEvent.KEYCODE_F6; // Sony Pictures Core
+            case 509: return KeyEvent.KEYCODE_F7; // SonyLIV
+            case 507: return KeyEvent.KEYCODE_F8; // Crunchyroll
+            case 490: return KeyEvent.KEYCODE_F9; // Prime Video
+            case 508: return KeyEvent.KEYCODE_F2; // JioHotstar
+            case 583: return KeyEvent.KEYCODE_F3; // Netflix
+            case 485: return KeyEvent.KEYCODE_F4; // YouTube
             default: break;
         }
         Set<Integer> used = new HashSet<>();
@@ -257,7 +272,7 @@ public class MappingStore {
         for (int candidate : VIRTUAL_KEY_POOL) {
             if (!used.contains(candidate)) return candidate;
         }
-        return KeyEvent.KEYCODE_BUTTON_1;
+        return KeyEvent.KEYCODE_F12;
     }
 
     public static int nextFreeVirtualKey(Context ctx) {
@@ -306,13 +321,13 @@ public class MappingStore {
 
     public static List<ButtonMapping> buildSonyPresets() {
         List<ButtonMapping> list = new ArrayList<>();
-        list.add(new ButtonMapping("sc_490", "Prime Video Button", 0, 490, "0x000c04ea", false, KeyEvent.KEYCODE_BUTTON_12, null, null, null));
-        list.add(new ButtonMapping("sc_507", "Crunchyroll Button", 0, 507, "0x000c04fb", false, KeyEvent.KEYCODE_BUTTON_9, null, null, null));
-        list.add(new ButtonMapping("sc_509", "SonyLIV Button", 0, 509, "0x000c04fd", false, KeyEvent.KEYCODE_BUTTON_4, null, null, null));
-        list.add(new ButtonMapping("sc_496", "Sony Pictures Core Button", 0, 496, "0x000c04f0", false, KeyEvent.KEYCODE_BUTTON_1, null, null, null));
-        list.add(new ButtonMapping("sc_508", "JioHotstar Button", 0, 508, "0x000c04fc", false, KeyEvent.KEYCODE_BUTTON_14, null, null, null));
-        list.add(new ButtonMapping("sc_583", "Netflix Button", 0, 583, "0x000c0547", false, KeyEvent.KEYCODE_F6, null, null, null));
-        list.add(new ButtonMapping("sc_485", "YouTube Button", 0, 485, "0x000c04e5", false, KeyEvent.KEYCODE_F7, null, null, null));
+        list.add(new ButtonMapping("sc_490", "Prime Video Button", 0, 490, "0x000c04ea", false, KeyEvent.KEYCODE_F9, null, null, null));
+        list.add(new ButtonMapping("sc_507", "Crunchyroll Button", 0, 507, "0x000c04fb", false, KeyEvent.KEYCODE_F8, null, null, null));
+        list.add(new ButtonMapping("sc_509", "SonyLIV Button", 0, 509, "0x000c04fd", false, KeyEvent.KEYCODE_F7, null, null, null));
+        list.add(new ButtonMapping("sc_496", "Sony Pictures Core Button", 0, 496, "0x000c04f0", false, KeyEvent.KEYCODE_F6, null, null, null));
+        list.add(new ButtonMapping("sc_508", "JioHotstar Button", 0, 508, "0x000c04fc", false, KeyEvent.KEYCODE_F2, null, null, null));
+        list.add(new ButtonMapping("sc_583", "Netflix Button", 0, 583, "0x000c0547", false, KeyEvent.KEYCODE_F3, null, null, null));
+        list.add(new ButtonMapping("sc_485", "YouTube Button", 0, 485, "0x000c04e5", false, KeyEvent.KEYCODE_F4, null, null, null));
         return list;
     }
 }

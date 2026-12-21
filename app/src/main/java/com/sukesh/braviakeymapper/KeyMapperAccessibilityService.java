@@ -147,8 +147,10 @@ public class KeyMapperAccessibilityService extends AccessibilityService {
             return true;
         }
 
-        // Suppress colliding raw Sony vendor key immediately (prevents race with downstream launchers like Monet opening JioHotstar)
-        if (MappingStore.isAdbFallbackEnabled(this) && keyCode == KeyEvent.KEYCODE_UNKNOWN) {
+        // Suppress any managed raw Sony vendor scanCode immediately (eliminates timing race with getevent
+        // for keys like KEYCODE_VIDEO_APP_8 / scanCode=496 that are not KEYCODE_UNKNOWN).
+        if (MappingStore.isAdbFallbackEnabled(this)
+                && (keyCode == KeyEvent.KEYCODE_UNKNOWN || MappingStore.findAnyByScanCode(this, scanCode) != null)) {
             return true;
         }
         if (MappingStore.isAdbFallbackEnabled(this)
