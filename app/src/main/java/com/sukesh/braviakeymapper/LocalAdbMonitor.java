@@ -181,7 +181,7 @@ public class LocalAdbMonitor {
         String regJson = "{\"id\":1,\"type\":\"uinput\",\"command\":\"register\",\"name\":\"Bravia Virtual Remote\","
                 + "\"vid\":4660,\"pid\":22136,\"bus\":\"usb\",\"configuration\":["
                 + "{\"type\":100,\"data\":[1]},"
-                + "{\"type\":101,\"data\":[63,64,65,66,67,68,87,88,256,257,258,259,260,261,262,263,264,265,266,267,268,269,270,271]}"
+                + "{\"type\":101,\"data\":[63,64,65,66,67,68,87,88,256,259,264,267,269]}"
                 + "]}\n"
                 + "{\"id\":1,\"command\":\"delay\",\"duration\":250}\n";
         writePacket(out, A_WRTE, injectLocalId, remoteId, regJson.getBytes(StandardCharsets.UTF_8));

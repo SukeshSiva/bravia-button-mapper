@@ -101,6 +101,7 @@ public class KeyMapperAccessibilityService extends AccessibilityService {
         ButtonMapping relay = MappingStore.findForRelay(this, scanCode);
         if (relay != null && relay.virtualKeyCode > 0) {
             lastAdbMappedAtMs = android.os.SystemClock.uptimeMillis();
+            Log.i(TAG, "relay scan=" + scanCode + " -> " + MappingStore.virtualKeyName(relay.virtualKeyCode) + " " + (down ? "DOWN" : "UP"));
             injectVirtualKey(relay.virtualKeyCode, down);
         }
     }
@@ -117,7 +118,7 @@ public class KeyMapperAccessibilityService extends AccessibilityService {
 
         if (event.getRepeatCount() == 0) {
             String name = KeyEvent.keyCodeToString(keyCode);
-            Log.d(TAG, "onKeyEvent action=" + (down ? "DOWN" : "UP") + " keyCode=" + keyCode + " (" + name + ") scanCode=" + scanCode);
+            Log.i(TAG, "onKeyEvent action=" + (down ? "DOWN" : "UP") + " keyCode=" + keyCode + " (" + name + ") scanCode=" + scanCode);
             CaptureBus.notifyKey(keyCode, scanCode, "", name, "Accessibility", down);
         }
 
